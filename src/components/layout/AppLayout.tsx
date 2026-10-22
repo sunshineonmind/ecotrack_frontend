@@ -31,6 +31,15 @@ export function AppLayout() {
           >
             Pratiche
           </NavLink>
+
+          <NavLink
+            to="/maps"
+            className={({ isActive }) =>
+              `nav-item ${isActive ? "active" : ""}`
+            }
+          >
+            Mappe
+          </NavLink>
         </nav>
 
         <div className="sidebar-footer">
