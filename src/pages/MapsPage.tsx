@@ -36,7 +36,9 @@ export function MapsPage() {
           </p>
         </div>
 
-        <button className="primary-button">+ Crea mappa</button>
+        <Link to="/maps/new" className="primary-button">
+          + Crea mappa
+        </Link>
       </div>
 
       <div className="card">
@@ -60,10 +62,12 @@ export function MapsPage() {
                 <td>
                   <strong>{map.name}</strong>
                 </td>
+
                 <td>{map.location}</td>
                 <td>{map.responsible}</td>
                 <td>{map.customer}</td>
                 <td>{map.bagsCount}</td>
+
                 <td>
                   {map.status === "ACTIVE"
                     ? "Attiva"
@@ -71,9 +75,14 @@ export function MapsPage() {
                       ? "Bozza"
                       : "Chiusa"}
                 </td>
+
                 <td>{map.updatedAt}</td>
+
                 <td>
-                  <Link to={`/maps/${map.id}`} className="secondary-button">
+                  <Link
+                    to={`/maps/${map.id}`}
+                    className="secondary-button"
+                  >
                     Apri
                   </Link>
                 </td>

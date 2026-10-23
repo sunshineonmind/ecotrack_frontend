@@ -1,32 +1,190 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
 import { practiceService } from "../services/practiceService";
-import type { Practice } from "../types/practice";
-import { PracticeTimeline } from "../components/ui/PracticeTimeline";
+import {
+  mapService,
+  type StorageMap,
+} from "../services/mapService";
+import type {
+  Practice,
+  PracticeStatus,
+} from "../types/practice";
 
-const statusLabels = {
+const statusLabels: Record<PracticeStatus, string> = {
   DRAFT: "Bozza",
-  CLASSIFICATION: "In classificazione",
-  READY_FOR_PICKUP: "In attesa di ritiro",
-  IN_TRANSIT: "In trasporto",
-  DELIVERED: "Conferita",
+  OPEN: "Aperta",
+  IN_PROGRESS: "In lavorazione",
   COMPLETED: "Completata",
+  CLOSED: "Chiusa",
+  CANCELLED: "Annullata",
+};
+
+const statuses: PracticeStatus[] = [
+  "DRAFT",
+  "OPEN",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CLOSED",
+  "CANCELLED",
+];
+
+const mapStatusLabels: Record<
+  StorageMap["status"],
+  string
+> = {
+  DRAFT: "Bozza",
+  ACTIVE: "Attiva",
+  CLOSED: "Chiusa",
 };
 
 export function PracticeDetailPage() {
   const { id } = useParams();
-  const [practice, setPractice] = useState<Practice | undefined>();
+  const navigate = useNavigate();
+
+  const [practice, setPractice] =
+    useState<Practice | null>(null);
+
+  const [storageMap, setStorageMap] =
+    useState<StorageMap | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [savingStatus, setSavingStatus] =
+    useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    if (id) {
-      practiceService.getById(id).then(setPractice);
+    async function loadData() {
+      if (!id) {
+        setError("Identificativo pratica non valido");
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        setError("");
+
+        const practiceData =
+          await practiceService.getById(id);
+
+        setPractice(practiceData);
+
+        const mapData =
+          await mapService.getByPracticeId(id);
+
+        setStorageMap(mapData);
+      } catch (error) {
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Errore durante il caricamento della pratica"
+        );
+      } finally {
+        setLoading(false);
+      }
     }
+
+    loadData();
   }, [id]);
+
+  async function handleStatusChange(
+    event: React.ChangeEvent<HTMLSelectElement>
+  ) {
+    if (!practice) {
+      return;
+    }
+
+    const newStatus =
+      event.target.value as PracticeStatus;
+
+    if (newStatus === practice.status) {
+      return;
+    }
+
+    setSavingStatus(true);
+    setError("");
+
+    try {
+      await practiceService.updateStatus(
+        practice.id,
+        newStatus
+      );
+
+      setPractice({
+        ...practice,
+        status: newStatus,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Errore durante il cambio stato"
+      );
+    } finally {
+      setSavingStatus(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!practice) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Vuoi eliminare la pratica ${practice.code}?`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setDeleting(true);
+    setError("");
+
+    try {
+      await practiceService.delete(practice.id);
+      navigate("/practices");
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Errore durante l'eliminazione della pratica"
+      );
+
+      setDeleting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="page">
+        <p>Caricamento pratica...</p>
+      </div>
+    );
+  }
 
   if (!practice) {
     return (
       <div className="page">
-        <p>Pratica non trovata.</p>
+        <div className="breadcrumb">
+          <Link to="/practices">
+            Pratiche
+          </Link>
+        </div>
+
+        <h1>Pratica non trovata</h1>
+
+        {error && (
+          <div className="error-message">
+            {error}
+          </div>
+        )}
       </div>
     );
   }
@@ -34,16 +192,24 @@ export function PracticeDetailPage() {
   return (
     <div className="page">
       <div className="breadcrumb">
-        <Link to="/practices">Pratiche</Link>
+        <Link to="/practices">
+          Pratiche
+        </Link>
+
         <span>›</span>
-        <span>{practice.practiceCode}</span>
+
+        <span>{practice.code}</span>
       </div>
 
       <header className="page-header detail-header">
         <div>
-          <span className="eyebrow">DETTAGLIO PRATICA</span>
-          <h1>{practice.practiceCode}</h1>
-          <p>Creata da {practice.producerName}</p>
+          <span className="eyebrow">
+            DETTAGLIO PRATICA
+          </span>
+
+          <h1>{practice.code}</h1>
+
+          <p>{practice.title}</p>
         </div>
 
         <span
@@ -53,82 +219,277 @@ export function PracticeDetailPage() {
         </span>
       </header>
 
+      {error && (
+        <div className="error-message">
+          {error}
+        </div>
+      )}
+
       <div className="detail-grid">
         <section className="content-card">
           <div className="section-heading">
             <div>
-              <h2>Informazioni sul rifiuto</h2>
-              <p>Dati principali associati alla pratica.</p>
+              <h2>Informazioni pratica</h2>
+
+              <p>
+                Dati principali associati alla pratica.
+              </p>
             </div>
           </div>
 
           <div className="info-grid">
             <div className="info-item">
-              <span>Descrizione</span>
-              <strong>{practice.wasteDescription}</strong>
-            </div>
-
-            <div className="info-item">
-              <span>Codice EER</span>
-              <strong>{practice.eerCode}</strong>
-            </div>
-
-            <div className="info-item">
-              <span>Quantità</span>
-              <strong>
-                {practice.quantity} {practice.unit}
-              </strong>
+              <span>Cliente</span>
+              <strong>{practice.customer}</strong>
             </div>
 
             <div className="info-item">
               <span>Produttore</span>
-              <strong>{practice.producerName}</strong>
+
+              <strong>
+                {practice.producer || "—"}
+              </strong>
+            </div>
+
+            <div className="info-item">
+              <span>Trasportatore</span>
+
+              <strong>
+                {practice.transporter || "—"}
+              </strong>
+            </div>
+
+            <div className="info-item">
+              <span>
+                Impianto di smaltimento
+              </span>
+
+              <strong>
+                {practice.disposalCompany || "—"}
+              </strong>
             </div>
           </div>
+        </section>
+
+        <section className="content-card">
+          <div className="section-heading">
+            <div>
+              <h2>Rifiuto</h2>
+
+              <p>
+                Informazioni sul rifiuto associato.
+              </p>
+            </div>
+          </div>
+
+          <div className="info-grid">
+            <div className="info-item">
+              <span>Codice rifiuto</span>
+
+              <strong>
+                {practice.wasteCode || "—"}
+              </strong>
+            </div>
+
+            <div className="info-item">
+              <span>Descrizione</span>
+
+              <strong>
+                {practice.wasteDescription || "—"}
+              </strong>
+            </div>
+          </div>
+        </section>
+
+        {/* MAPPA DI STOCCAGGIO */}
+        <section className="content-card">
+          <div className="section-heading">
+            <div>
+              <h2>Mappa di stoccaggio</h2>
+
+              <p>
+                Gestisci la disposizione fisica dei
+                rifiuti associati alla pratica.
+              </p>
+            </div>
+          </div>
+
+          {storageMap ? (
+            <>
+              <div className="info-grid">
+                <div className="info-item">
+                  <span>Mappa</span>
+                  <strong>
+                    {storageMap.name}
+                  </strong>
+                </div>
+
+                <div className="info-item">
+                  <span>Luogo</span>
+                  <strong>
+                    {storageMap.location}
+                  </strong>
+                </div>
+
+                <div className="info-item">
+                  <span>Responsabile</span>
+                  <strong>
+                    {storageMap.responsible}
+                  </strong>
+                </div>
+
+                <div className="info-item">
+                  <span>Stato</span>
+                  <strong>
+                    {
+                      mapStatusLabels[
+                        storageMap.status
+                      ]
+                    }
+                  </strong>
+                </div>
+              </div>
+
+              <div className="form-actions">
+                <Link
+                  to={`/maps/${storageMap.id}`}
+                  className="primary-button"
+                >
+                  Apri mappa
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>
+                Non è ancora presente una mappa di
+                stoccaggio associata a questa pratica.
+              </p>
+
+              <div className="form-actions">
+                <Link
+                  to={`/maps/new?practiceId=${practice.id}`}
+                  className="primary-button"
+                >
+                  Crea / associa mappa
+                </Link>
+              </div>
+            </>
+          )}
         </section>
 
         <section className="content-card">
           <div className="section-heading">
             <div>
               <h2>Stato della pratica</h2>
-              <p>Avanzamento del processo.</p>
+
+              <p>
+                Gestisci l'avanzamento della pratica.
+              </p>
             </div>
           </div>
 
           <div className="current-status">
             <span>Stato corrente</span>
-            <strong>{statusLabels[practice.status]}</strong>
+
+            <strong>
+              {statusLabels[practice.status]}
+            </strong>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="practiceStatus">
+              Cambia stato
+            </label>
+
+            <select
+              id="practiceStatus"
+              value={practice.status}
+              onChange={handleStatusChange}
+              disabled={savingStatus}
+            >
+              {statuses.map((status) => (
+                <option
+                  key={status}
+                  value={status}
+                >
+                  {statusLabels[status]}
+                </option>
+              ))}
+            </select>
+
+            {savingStatus && (
+              <small>
+                Aggiornamento stato...
+              </small>
+            )}
           </div>
 
           <div className="detail-dates">
             <div>
               <span>Creata</span>
+
               <strong>
-                {new Date(practice.createdAt).toLocaleDateString("it-IT")}
+                {new Date(
+                  practice.createdAt
+                ).toLocaleDateString("it-IT")}
               </strong>
             </div>
 
             <div>
-              <span>Ultimo aggiornamento</span>
+              <span>
+                Ultimo aggiornamento
+              </span>
+
               <strong>
-                {new Date(practice.updatedAt).toLocaleDateString("it-IT")}
+                {new Date(
+                  practice.updatedAt
+                ).toLocaleDateString("it-IT")}
               </strong>
             </div>
           </div>
         </section>
 
-        <section className="content-card timeline-card">
+        {practice.notes && (
+          <section className="content-card">
+            <div className="section-heading">
+              <div>
+                <h2>Note</h2>
+
+                <p>
+                  Informazioni aggiuntive sulla
+                  pratica.
+                </p>
+              </div>
+            </div>
+
+            <p>{practice.notes}</p>
+          </section>
+        )}
+
+        <section className="content-card">
           <div className="section-heading">
             <div>
-              <h2>Ciclo della pratica</h2>
+              <h2>Gestione pratica</h2>
+
               <p>
-                Avanzamento della pratica dalla produzione del rifiuto fino alla
-                chiusura.
+                Operazioni disponibili sulla pratica.
               </p>
             </div>
           </div>
 
-          <PracticeTimeline status={practice.status} />
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary-button button-reset"
+              onClick={handleDelete}
+              disabled={deleting}
+            >
+              {deleting
+                ? "Eliminazione..."
+                : "Elimina pratica"}
+            </button>
+          </div>
         </section>
       </div>
     </div>

@@ -1,42 +1,101 @@
-import { mockPractices } from "../data/mockPractices";
 import type {
   CreatePracticeInput,
   Practice,
+  PracticeStatus,
+  UpdatePracticeInput,
 } from "../types/practice";
 
-let practices: Practice[] = [...mockPractices];
+const API_URL = "/api/practices";
+
+async function parseResponse<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    let message = "Si è verificato un errore";
+
+    try {
+      const body = await response.json();
+
+      if (body?.message) {
+        message = body.message;
+      }
+    } catch {
+      // La risposta non contiene JSON.
+    }
+
+    throw new Error(message);
+  }
+
+  return response.json() as Promise<T>;
+}
 
 export const practiceService = {
   async getAll(): Promise<Practice[]> {
-    return Promise.resolve([...practices]);
+    const response = await fetch(API_URL);
+
+    return parseResponse<Practice[]>(response);
   },
 
-  async getById(id: string): Promise<Practice | undefined> {
-    return Promise.resolve(
-      practices.find((practice) => practice.id === id)
+  async getById(id: string | number): Promise<Practice> {
+    const response = await fetch(`${API_URL}/${id}`);
+
+    return parseResponse<Practice>(response);
+  },
+
+  async create(
+    input: CreatePracticeInput
+  ): Promise<Practice> {
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    });
+
+    return parseResponse<Practice>(response);
+  },
+
+  async update(
+    id: string | number,
+    input: UpdatePracticeInput
+  ): Promise<void> {
+    const response = await fetch(`${API_URL}/${id}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    });
+
+    await parseResponse(response);
+  },
+
+  async updateStatus(
+    id: string | number,
+    status: PracticeStatus,
+    updatedBy?: string
+  ): Promise<void> {
+    const response = await fetch(
+      `${API_URL}/${id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          status,
+          updatedBy,
+        }),
+      }
     );
+
+    await parseResponse(response);
   },
 
-  async create(input: CreatePracticeInput): Promise<Practice> {
-    const now = new Date().toISOString();
+  async delete(id: string | number): Promise<void> {
+    const response = await fetch(`${API_URL}/${id}`, {
+      method: "DELETE",
+    });
 
-    const nextNumber = practices.length + 1;
-
-    const practice: Practice = {
-      id: crypto.randomUUID(),
-      practiceCode: `TW-2026-${String(nextNumber).padStart(6, "0")}`,
-      status: "DRAFT",
-      wasteDescription: input.wasteDescription,
-      eerCode: input.eerCode,
-      quantity: input.quantity,
-      unit: input.unit,
-      producerName: input.producerName,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    practices = [practice, ...practices];
-
-    return Promise.resolve(practice);
+    await parseResponse(response);
   },
 };

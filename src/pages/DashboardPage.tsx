@@ -1,38 +1,62 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { practiceService } from "../services/practiceService";
-import type { Practice } from "../types/practice";
+import type {
+  Practice,
+  PracticeStatus,
+} from "../types/practice";
 
-const statusLabels = {
+const statusLabels: Record<PracticeStatus, string> = {
   DRAFT: "Bozza",
-  CLASSIFICATION: "In classificazione",
-  READY_FOR_PICKUP: "In attesa di ritiro",
-  IN_TRANSIT: "In trasporto",
-  DELIVERED: "Conferita",
+  OPEN: "Aperta",
+  IN_PROGRESS: "In lavorazione",
   COMPLETED: "Completata",
+  CLOSED: "Chiusa",
+  CANCELLED: "Annullata",
 };
 
 export function DashboardPage() {
   const [practices, setPractices] = useState<Practice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    practiceService.getAll().then(setPractices);
+    async function loadPractices() {
+      try {
+        const data = await practiceService.getAll();
+        setPractices(data);
+      } catch (error) {
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Errore durante il caricamento delle pratiche"
+        );
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadPractices();
   }, []);
 
   const active = practices.filter(
-    (p) => p.status !== "COMPLETED"
+    (practice) =>
+      practice.status === "OPEN" ||
+      practice.status === "IN_PROGRESS"
   ).length;
 
-  const waiting = practices.filter(
-    (p) => p.status === "READY_FOR_PICKUP"
+  const draft = practices.filter(
+    (practice) => practice.status === "DRAFT"
   ).length;
 
-  const inTransit = practices.filter(
-    (p) => p.status === "IN_TRANSIT"
+  const inProgress = practices.filter(
+    (practice) => practice.status === "IN_PROGRESS"
   ).length;
 
   const completed = practices.filter(
-    (p) => p.status === "COMPLETED"
+    (practice) =>
+      practice.status === "COMPLETED" ||
+      practice.status === "CLOSED"
   ).length;
 
   return (
@@ -41,7 +65,9 @@ export function DashboardPage() {
         <div>
           <span className="eyebrow">PANORAMICA</span>
           <h1>Dashboard</h1>
-          <p>Monitoraggio delle pratiche e delle attività in corso.</p>
+          <p>
+            Monitoraggio delle pratiche e delle attività in corso.
+          </p>
         </div>
 
         <Link to="/practices" className="primary-button">
@@ -53,25 +79,25 @@ export function DashboardPage() {
         <article className="stat-card">
           <span>Pratiche attive</span>
           <strong>{active}</strong>
-          <small>Attualmente in lavorazione</small>
+          <small>Aperte o attualmente in lavorazione</small>
         </article>
 
         <article className="stat-card">
-          <span>In attesa di ritiro</span>
-          <strong>{waiting}</strong>
-          <small>Da affidare al trasportatore</small>
+          <span>Bozze</span>
+          <strong>{draft}</strong>
+          <small>Pratiche ancora da aprire</small>
         </article>
 
         <article className="stat-card">
-          <span>In trasporto</span>
-          <strong>{inTransit}</strong>
-          <small>Movimentazioni in corso</small>
+          <span>In lavorazione</span>
+          <strong>{inProgress}</strong>
+          <small>Attività attualmente in corso</small>
         </article>
 
         <article className="stat-card">
-          <span>Completate</span>
+          <span>Concluse</span>
           <strong>{completed}</strong>
-          <small>Pratiche concluse</small>
+          <small>Completate o chiuse</small>
         </article>
       </section>
 
@@ -79,7 +105,9 @@ export function DashboardPage() {
         <div className="section-heading">
           <div>
             <h2>Pratiche recenti</h2>
-            <p>Ultime pratiche aggiornate sulla piattaforma.</p>
+            <p>
+              Ultime pratiche aggiornate sulla piattaforma.
+            </p>
           </div>
 
           <Link to="/practices" className="text-link">
@@ -87,46 +115,85 @@ export function DashboardPage() {
           </Link>
         </div>
 
-        <div className="table-wrapper">
-          <table>
-            <thead>
-              <tr>
-                <th>Pratica</th>
-                <th>Produttore</th>
-                <th>Rifiuto</th>
-                <th>Quantità</th>
-                <th>Stato</th>
-              </tr>
-            </thead>
+        {loading && <p>Caricamento pratiche...</p>}
 
-            <tbody>
-              {practices.slice(0, 4).map((practice) => (
-                <tr key={practice.id}>
-                  <td>
-                    <strong>{practice.practiceCode}</strong>
-                  </td>
-                  <td>{practice.producerName}</td>
-                  <td>
-                    {practice.wasteDescription}
-                    <small className="table-secondary">
-                      EER {practice.eerCode}
-                    </small>
-                  </td>
-                  <td>
-                    {practice.quantity} {practice.unit}
-                  </td>
-                  <td>
-                    <span
-                      className={`status status-${practice.status.toLowerCase()}`}
-                    >
-                      {statusLabels[practice.status]}
-                    </span>
-                  </td>
+        {error && (
+          <div className="error-message">
+            {error}
+          </div>
+        )}
+
+        {!loading && !error && practices.length === 0 && (
+          <div>
+            <p>Non sono ancora presenti pratiche.</p>
+
+            <Link
+              to="/practices/new"
+              className="text-link"
+            >
+              Crea la prima pratica →
+            </Link>
+          </div>
+        )}
+
+        {!loading && !error && practices.length > 0 && (
+          <div className="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Pratica</th>
+                  <th>Cliente</th>
+                  <th>Produttore</th>
+                  <th>Rifiuto</th>
+                  <th>Stato</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+
+              <tbody>
+                {practices.slice(0, 4).map((practice) => (
+                  <tr key={practice.id}>
+                    <td>
+                      <Link
+                        to={`/practices/${practice.id}`}
+                        className="practice-link"
+                      >
+                        <strong>{practice.code}</strong>
+                      </Link>
+
+                      <small className="table-secondary">
+                        {practice.title}
+                      </small>
+                    </td>
+
+                    <td>{practice.customer}</td>
+
+                    <td>
+                      {practice.producer || "—"}
+                    </td>
+
+                    <td>
+                      {practice.wasteDescription || "—"}
+
+                      {practice.wasteCode && (
+                        <small className="table-secondary">
+                          {practice.wasteCode}
+                        </small>
+                      )}
+                    </td>
+
+                    <td>
+                      <span
+                        className={`status status-${practice.status.toLowerCase()}`}
+                      >
+                        {statusLabels[practice.status]}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

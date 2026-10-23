@@ -788,3 +788,347 @@ tbody tr:last-child td {
     flex-direction: column;
   }
 }
+.map-editor-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
+.map-editor-header h2,
+.bag-editor h2 {
+  margin: 0 0 6px;
+}
+
+.map-editor-header p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.map-legend {
+  display: flex;
+  gap: 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.map-legend span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.legend-dot.occupied {
+  background: var(--primary);
+}
+
+.legend-dot.free {
+  background: #e8ecea;
+  border: 1px solid #cbd5d0;
+}
+
+.interactive-map-grid {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  background: #f5f7f6;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.map-cell {
+  appearance: none;
+  border: 1px dashed #b8c5bf;
+  background: white;
+  min-height: 82px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: 0.15s ease;
+  color: #718078;
+}
+
+.map-cell:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.07);
+}
+
+.map-cell > span {
+  font-size: 25px;
+  font-weight: 300;
+}
+
+.map-cell-occupied {
+  border: none;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.map-cell-occupied strong {
+  font-size: 13px;
+}
+
+.map-cell-occupied small {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.map-cell-selected {
+  outline: 3px solid rgba(23, 107, 77, 0.25);
+  outline-offset: 2px;
+}
+
+.bag-editor {
+  margin-top: 20px;
+}
+
+.bag-editor-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 22px;
+}
+
+.bag-editor input[type="color"] {
+  width: 100%;
+  height: 46px;
+  padding: 4px;
+  cursor: pointer;
+}
+/* =========================================================
+   MAPPA STOCCAGGIO - SCACCHIERA
+   ========================================================= */
+
+.warehouse-board {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  gap: 0;
+  width: 100%;
+}
+
+.board-corner {
+  height: 38px;
+}
+
+.board-column-label {
+  display: none;
+}
+
+.board-row {
+  display: contents;
+}
+
+.board-row-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 86px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #52625a;
+}
+
+.board-row-cells {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.board-row:first-of-type .board-row-cells {
+  position: relative;
+}
+
+/* =========================================================
+   NUMERI COLONNE
+   ========================================================= */
+
+.warehouse-board::before {
+  content: "";
+}
+
+.board-row:first-of-type .map-cell::before {
+  position: absolute;
+}
+
+/* =========================================================
+   CELLE
+   ========================================================= */
+
+.map-cell {
+  position: relative;
+  appearance: none;
+  border: 1px dashed #b8c5bf;
+  background: white;
+  min-height: 86px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+  color: #718078;
+}
+
+.map-cell:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.07);
+}
+
+.map-cell-occupied {
+  border: none;
+  color: white;
+  cursor: grab;
+}
+
+.map-cell-occupied:active {
+  cursor: grabbing;
+}
+
+.map-cell-selected {
+  outline: 3px solid rgba(23, 107, 77, 0.25);
+  outline-offset: 2px;
+}
+
+.map-cell-drag-target {
+  border: 2px dashed var(--primary);
+  background: rgba(23, 107, 77, 0.08);
+  transform: scale(1.03);
+}
+
+.cell-position {
+  position: absolute;
+  top: 5px;
+  left: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.65;
+}
+
+.map-cell-occupied .cell-position {
+  color: white;
+  opacity: 0.8;
+}
+
+.cell-add {
+  font-size: 25px;
+  font-weight: 300;
+}
+
+.bag-cell-content {
+  display: flex;
+  min-height: 64px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.bag-cell-content strong {
+  font-size: 13px;
+}
+
+.bag-cell-content small {
+  font-size: 10px;
+  opacity: 0.9;
+}
+
+.drag-hint {
+  margin-top: 3px;
+  font-size: 14px;
+  letter-spacing: -2px;
+  opacity: 0.75;
+}
+
+/* =========================================================
+   INTESTAZIONE COLONNE 1-10
+   ========================================================= */
+
+.board-column-numbers {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 8px;
+  margin-left: 46px;
+  margin-bottom: 7px;
+}
+
+.board-column-number {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #52625a;
+}
+
+/* =========================================================
+   PALETTE COLORI
+   ========================================================= */
+
+.color-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 42px);
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.color-option {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 3px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  color: white;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.color-option:hover {
+  transform: scale(1.1);
+}
+
+.color-option.selected {
+  border-color: white;
+  outline: 3px solid #176b4d;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+
+.selected-color-label {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+/* =========================================================
+   MOBILE
+   ========================================================= */
+
+@media (max-width: 900px) {
+  .warehouse-board {
+    overflow-x: auto;
+  }
+
+  .board-row-cells {
+    min-width: 850px;
+  }
+
+  .color-picker-grid {
+    grid-template-columns: repeat(5, 42px);
+  }
+}

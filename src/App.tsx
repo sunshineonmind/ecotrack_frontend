@@ -6,6 +6,7 @@ import { PracticeDetailPage } from "./pages/PracticeDetailPage";
 import { NewPracticePage } from "./pages/NewPracticePage";
 import { MapsPage } from "./pages/MapsPage";
 import { MapDetailPage } from "./pages/MapDetailPage";
+import { NewMapPage } from "./pages/NewMapPage";
 import "./App.css";
 
 function App() {
@@ -18,6 +19,7 @@ function App() {
           <Route path="/practices/:id" element={<PracticeDetailPage />} />
           <Route path="/practices/new" element={<NewPracticePage />} />
           <Route path="/maps" element={<MapsPage />} />
+          <Route path="/maps/new" element={<NewMapPage />} />
           <Route path="/maps/:id" element={<MapDetailPage />} />
         </Route>
       </Routes>
