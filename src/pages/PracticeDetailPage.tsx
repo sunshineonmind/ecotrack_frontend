@@ -14,6 +14,7 @@ import {
 import type {
   Practice,
   PracticeStatus,
+  UpdatePracticeInput,
 } from "../types/practice";
 
 const statusLabels: Record<PracticeStatus, string> = {
@@ -59,6 +60,26 @@ export function PracticeDetailPage() {
     useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
+  const [editData,setEditData] = useState<UpdatePracticeInput|null>(null);
+  const [savingDetails,setSavingDetails] = useState(false);
+  const [notice,setNotice] = useState("");
+  function startEdit() {
+    if(!practice || !has(user,"update")) return;
+    const {code,title,customer,producer,transporter,disposalCompany,wasteCode,wasteDescription,notes}=practice;
+    setEditData({code,title,customer,producer:producer??"",transporter:transporter??"",disposalCompany:disposalCompany??"",wasteCode:wasteCode??"",wasteDescription:wasteDescription??"",notes:notes??""});
+    setError("");setNotice("");
+  }
+  async function saveDetails(e:React.FormEvent) {
+    e.preventDefault(); if(!editData||!practice||!has(user,"update"))return;
+    setSavingDetails(true);setError("");setNotice("");
+    try {
+      await practiceService.update(practice.id,editData);
+      const refreshed=await practiceService.getById(practice.id);
+      setPractice(refreshed);setStorageMap(await mapService.getByPracticeId(practice.id));
+      setEditData(null);setNotice("Pratica aggiornata.");
+    } catch(e){setError(e instanceof Error?e.message:"Salvataggio non riuscito.");}
+    finally{setSavingDetails(false);}
+  }
 
   useEffect(() => {
     async function loadData() {
@@ -228,6 +249,10 @@ export function PracticeDetailPage() {
         </div>
       )}
 
+      {notice&&<p className="storage-success" role="status">{notice}</p>}
+      {editData&&<form className="content-card" onSubmit={saveDetails}><div className="map-editor-header"><h2>Modifica dati pratica</h2><button className="secondary-button button-reset" type="button" disabled={savingDetails} onClick={()=>setEditData(null)}>Annulla</button></div><div className="form-grid">
+        {([["code","Codice",50],["title","Titolo",255],["customer","Cliente",255],["producer","Produttore",255],["transporter","Trasportatore",255],["disposalCompany","Impianto di smaltimento",255],["wasteCode","Codice rifiuto",100],["wasteDescription","Descrizione rifiuto",500]] as const).map(([field,label,max])=><div className="form-group" key={field}><label htmlFor={"edit-"+field}>{label}{["code","title","customer"].includes(field)?" *":""}</label><input id={"edit-"+field} value={editData[field]??""} maxLength={max} required={["code","title","customer"].includes(field)} onChange={e=>setEditData({...editData,[field]:e.target.value})}/></div>)}
+        <div className="form-group form-group-wide"><label htmlFor="edit-notes">Note</label><textarea id="edit-notes" value={editData.notes??""} maxLength={5000} onChange={e=>setEditData({...editData,notes:e.target.value})}/></div></div><button className="primary-button button-reset" disabled={savingDetails}>{savingDetails?"Salvataggio…":"Salva pratica"}</button></form>}
       <div className="detail-grid">
         <section className="content-card">
           <div className="section-heading">
@@ -482,6 +507,7 @@ export function PracticeDetailPage() {
           </div>
 
           <div className="form-actions">
+            {has(user,"update")&&<button type="button" className="primary-button button-reset" disabled={Boolean(editData)||savingDetails} onClick={startEdit}>Modifica pratica</button>}
             <button
               type="button"
               className="secondary-button button-reset"

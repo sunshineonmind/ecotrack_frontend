@@ -6,6 +6,7 @@ catalog=[dict(code="TEST-A",description="Test A",color="#2F855A",wasteGroup="Gru
 rules=[]
 bags=[dict(id=1,code="SAC-001",description="Test A",eerCode="TEST-A",color="#2F855A",positionX=0,positionY=0,positionZ=1),dict(id=2,code="SAC-002",description="Test B",eerCode="TEST-B",color="#D49A2B",positionX=0,positionY=0,positionZ=2)]
 requests=[]
+map_data=dict(id=1,name="Area di prova",location="Magazzino test",customer="Cliente test",responsible="Responsabile test",status="ACTIVE",practiceId=None)
 def state(): return dict(grid=dict(cols=10,rows=6),createdAt="2026-12-23T12:00:00Z",images=[],snapshots=[],bags=bags,catalog=catalog,rulesCount=len([r for r in rules if r["active"]]),violations=[],revision="fake-revision",status="ACTIVE")
 def handler(route):
     req=route.request; path=req.url.split("/api/")[1]; method=req.method
@@ -21,7 +22,11 @@ def handler(route):
         logged_in=True
         data=user
     elif path=="maps/1":
-        data=dict(id=1,name="Area di prova",location="Magazzino test",customer="Cliente test",responsible="Responsabile test",status="ACTIVE",practiceId=None)
+        if method=="PATCH":
+            assert req.post_data_json["name"]=="Area aggiornata"
+            map_data.update(req.post_data_json)
+            data={"ok":True}
+        else: data=map_data
     elif path=="maps/1/storage":
         if method=="POST":
             body=req.post_data_json
@@ -95,10 +100,20 @@ with sync_playwright() as p:
     page.get_by_role("button",name="Salva posizione").click()
     expect(page.get_by_text("Modifica salvata.")).to_be_visible()
     expect(page.get_by_role("button",name="A1, SAC-003, 3 sacchi")).to_be_visible()
+    page.get_by_role("button",name="Modifica dati",exact=True).click()
+    page.get_by_label("Nome *",exact=True).fill("Area aggiornata")
+    page.get_by_role("button",name="Salva dati",exact=True).click()
+    expect(page.get_by_role("heading",name="Area aggiornata")).to_be_visible()
     if os.environ.get("UI_SCREENSHOTS"): page.screenshot(path="/tmp/ecotrack-map.png",full_page=True)
     page.set_viewport_size({"width":390,"height":844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),"Mobile page overflow"
     if os.environ.get("UI_SCREENSHOTS"): page.screenshot(path="/tmp/ecotrack-map-mobile.png",full_page=True)
+    user.update(roleId=113,roleCode="OPERATOR",roleLabel="Operatore",permissions=dict(read=True,write=False,update=False,delete=False))
+    page.goto("http://127.0.0.1:4173/configuration/storage")
+    expect(page.get_by_role("heading",name="Accesso non autorizzato")).to_be_visible()
+    page.goto("http://127.0.0.1:4173/maps/1")
+    expect(page.get_by_role("heading",name="Area aggiornata")).to_be_visible()
+    expect(page.get_by_role("button",name="Modifica",exact=True)).to_have_count(0)
     assert not errors,errors
     print("UI smoke OK: administrator access, create/edit/history rules, layer navigation, stacking, blocked placement, successful placement, responsive render.")
     browser.close()

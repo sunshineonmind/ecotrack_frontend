@@ -77,6 +77,9 @@ async function parseResponse<T>(
 }
 
 export const mapService = {
+  async updateMetadata(id:string,input:{name:string;location:string;responsible:string;notes:string}):Promise<void>{
+    await parseResponse(await apiFetch(`${API_URL}/${encodeURIComponent(id)}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)}));
+  },
   async getAll(): Promise<StorageMap[]> {
     const response = await apiFetch(API_URL);
 
