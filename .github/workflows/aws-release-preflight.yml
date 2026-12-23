@@ -1,0 +1,78 @@
+name: AWS release preflight (read only)
+on:
+  push:
+    branches:
+      - ops/aws-release-preflight-20261223
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing AWS deployment credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-south-1
+          output-credentials: false
+      - name: Read-only project configuration checks
+        env:
+          AWS_PAGER: ""
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          def query(args):
+              p=subprocess.run(["aws",*args,"--output","json","--no-cli-pager"],capture_output=True,text=True)
+              if p.returncode:
+                  print("UNAVAILABLE:",args[0],args[1],"(permission or configuration not verified)")
+                  return None
+              return json.loads(p.stdout)
+          print("Credential check:", bool(query(["sts","get-caller-identity"])))
+          # Read ONLY the distribution already configured in the frontend deploy workflow.
+          dist=query(["cloudfront","get-distribution","--id","E2TBRO2QSPEXQA"])
+          if dist:
+              d=dist["Distribution"]
+              cfg=d["DistributionConfig"]
+              print("Distribution enabled:", bool(cfg.get("Enabled")))
+              print("Distribution deployed:", d.get("Status")=="Deployed")
+              api=next((x for x in cfg.get("CacheBehaviors",{}).get("Items",[]) if x.get("PathPattern","").lstrip("/")=="api/*"),None)
+              print("Dedicated API behavior:", bool(api))
+              if api:
+                  origin=next((x for x in cfg["Origins"]["Items"] if x.get("Id")==api.get("TargetOriginId")),None)
+                  print("API HTTPS only to origin:", bool(origin and origin.get("CustomOriginConfig",{}).get("OriginProtocolPolicy")=="https-only"))
+                  print("API HTTPS required or redirected:", api.get("ViewerProtocolPolicy") in ("https-only","redirect-to-https"))
+                  print("API all required HTTP methods:", {"GET","HEAD","OPTIONS","POST","PUT","PATCH","DELETE"}.issubset(set(api.get("AllowedMethods",{}).get("Items",[]))))
+                  cache_id=api.get("CachePolicyId")
+                  if cache_id:
+                      p=query(["cloudfront","get-cache-policy","--id",cache_id])
+                      if p:
+                          c=p["CachePolicy"]["CachePolicyConfig"]
+                          print("API caching disabled:", all(c.get(k)==0 for k in ("MinTTL","DefaultTTL","MaxTTL")))
+                  else:
+                      print("API caching disabled:",all(api.get(k)==0 for k in ("MinTTL","DefaultTTL","MaxTTL")))
+                  request_id=api.get("OriginRequestPolicyId")
+                  if request_id:
+                      p=query(["cloudfront","get-origin-request-policy","--id",request_id])
+                      if p:
+                          c=p["OriginRequestPolicy"]["OriginRequestPolicyConfig"]
+                          cookies=c.get("CookiesConfig",{})
+                          headers=c.get("HeadersConfig",{})
+                          print("API session cookie forwarding:",cookies.get("CookieBehavior")=="all" or "tw_session" in cookies.get("Cookies",{}).get("Items",[]))
+                          mode=headers.get("HeaderBehavior")
+                          items=[x.lower() for x in headers.get("Headers",{}).get("Items",[])]
+                          print("API mutation header forwarding:",mode in ("allViewer","allViewerAndWhitelistCloudFront") or (mode=="allExcept" and "x-travelwaste-request" not in items) or (mode=="whitelist" and "x-travelwaste-request" in items))
+                  else:
+                      print("API forwarding policy: not verified")
+              err=cfg.get("CustomErrorResponses",{}).get("Items",[])
+              print("No API 403/404 globally rewritten as 200:", not any(str(e.get("ErrorCode")) in ("403","404") and str(e.get("ResponseCode"))=="200" for e in err))
+          eb=query(["elasticbeanstalk","describe-environments","--application-name","TravelWaste","--environment-names","TravelWaste-prod"])
+          if eb:
+              env=next((e for e in eb.get("Environments",[]) if e.get("EnvironmentName")=="TravelWaste-prod"),None)
+              print("Expected backend environment found:",bool(env))
+              if env: print("Backend ready and healthy:",env.get("Status")=="Ready" and env.get("Health")=="Green")
+          role=query(["iam","get-role","--role-name","TravelWaste-GitHub-Backend"])
+          print("Dedicated backend deploy role visible:",bool(role))
+          print("Read-only verification complete; no AWS changes made.")
+          PY
