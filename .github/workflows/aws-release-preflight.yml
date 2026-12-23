@@ -22,16 +22,22 @@ jobs:
           AWS_PAGER: ""
         run: |
           python3 - <<'PY'
-          import json, subprocess
+          import json, subprocess, re
           def query(args):
               p=subprocess.run(["aws",*args,"--output","json","--no-cli-pager"],capture_output=True,text=True)
               if p.returncode:
-                  print("UNAVAILABLE:",args[0],args[1],"(permission or configuration not verified)")
+                  match=re.search(r"An error occurred \(([A-Za-z0-9_-]+)\)",p.stderr)
+                  print("UNAVAILABLE:",args[0],args[1],match.group(1) if match else "unverified")
                   return None
               return json.loads(p.stdout)
           print("Credential check:", bool(query(["sts","get-caller-identity"])))
           # Read ONLY the distribution already configured in the frontend deploy workflow.
           dist=query(["cloudfront","get-distribution","--id","E2TBRO2QSPEXQA"])
+          if not dist:
+              dist=query(["cloudfront","get-distribution","--id","E2TBR02QSPEXQA"])
+          if dist and dist.get("Distribution",{}).get("DomainName")!="d1twz79fzyu4lb.cloudfront.net":
+              print("Distribution identity mismatch; not using it.")
+              dist=None
           if dist:
               d=dist["Distribution"]
               cfg=d["DistributionConfig"]
@@ -67,7 +73,10 @@ jobs:
                       print("API forwarding policy: not verified")
               err=cfg.get("CustomErrorResponses",{}).get("Items",[])
               print("No API 403/404 globally rewritten as 200:", not any(str(e.get("ErrorCode")) in ("403","404") and str(e.get("ResponseCode"))=="200" for e in err))
-          eb=query(["elasticbeanstalk","describe-environments","--application-name","TravelWaste","--environment-names","TravelWaste-prod"])
+          eb=query(["elasticbeanstalk","describe-environments","--application-name","TravelWaste"])
+          if eb: print("Project environments present:",len(eb.get("Environments",[])))
+          bucket=subprocess.run(["aws","s3api","head-bucket","--bucket","travelwaste-frontend-prod","--no-cli-pager"],capture_output=True,text=True)
+          print("Expected frontend bucket accessible:",bucket.returncode==0)
           if eb:
               env=next((e for e in eb.get("Environments",[]) if e.get("EnvironmentName")=="TravelWaste-prod"),None)
               print("Expected backend environment found:",bool(env))
