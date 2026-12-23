@@ -1,726 +1,148 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import {
-  mapService,
-  type StorageMap,
-} from "../services/mapService";
+import {useEffect,useState} from "react";
+import {Link,useParams} from "react-router-dom";
+import {mapService} from "../services/mapService";
+import type {StorageMap} from "../services/mapService";
+import {AdminAccess,useStorageAdmin} from "../storage/AdminContext";
+import {storageApi,StorageError} from "../storage/api";
+import type {Bag,Mutation,StorageState,Violation} from "../storage/api";
 
-type Bag = {
-  id: number;
-  code: string;
-  wasteCode: string;
-  description: string;
-  color: string;
-  x: number;
-  y: number;
-};
-
-const GRID_COLS = 10;
-const GRID_ROWS = 6;
-
-const BAG_COLORS = [
-  { name: "Verde", value: "#2F855A" },
-  { name: "Verde chiaro", value: "#68A357" },
-  { name: "Lime", value: "#84CC16" },
-  { name: "Giallo", value: "#EAB308" },
-  { name: "Ambra", value: "#F59E0B" },
-  { name: "Arancione", value: "#EA580C" },
-  { name: "Rosso", value: "#DC2626" },
-  { name: "Bordeaux", value: "#991B1B" },
-  { name: "Rosa", value: "#DB2777" },
-  { name: "Fucsia", value: "#C026D3" },
-  { name: "Viola", value: "#7C3AED" },
-  { name: "Indaco", value: "#4F46E5" },
-  { name: "Blu", value: "#2563EB" },
-  { name: "Azzurro", value: "#0284C7" },
-  { name: "Ciano", value: "#0891B2" },
-  { name: "Turchese", value: "#0D9488" },
-  { name: "Marrone", value: "#92400E" },
-  { name: "Grigio", value: "#64748B" },
-  { name: "Grigio scuro", value: "#374151" },
-  { name: "Nero", value: "#18181B" },
-];
-
-const WASTE_CODES = [
-  "RIF-001",
-  "RIF-002",
-  "RIF-003",
-  "RIF-004",
-  "RIF-005",
-  "RIF-006",
-  "RIF-007",
-  "RIF-008",
-  "RIF-009",
-  "RIF-010",
-  "RIF-011",
-  "RIF-012",
-  "RIF-013",
-  "RIF-014",
-  "RIF-015",
-  "RIF-016",
-  "RIF-017",
-  "RIF-018",
-  "RIF-019",
-  "RIF-020",
-];
-
-function getPositionLabel(x: number, y: number) {
-  const rowLetter = String.fromCharCode(65 + y);
-  return `${rowLetter}${x + 1}`;
+const COLS=10,ROWS=6,MAX_LAYER=100;
+type Cell={x:number;y:number};
+const emptyForm={code:"",description:"",eerCode:""};
+const cellLabel=(x:number,y:number)=>`${String.fromCharCode(65+y)}${x+1}`;
+function textColor(hex:string|null){
+  if(!hex||!/^#[0-9a-f]{6}$/i.test(hex))return "#fff";
+  const rgb=hex.slice(1).match(/../g)!.map(x=>parseInt(x,16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+  return 0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2]>0.179?"#171f24":"#fff";
 }
+export function MapDetailPage(){
+  const {id}=useParams();
+  const {token}=useStorageAdmin();
+  const [map,setMap]=useState<StorageMap|null>(null);
+  const [state,setState]=useState<StorageState|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [violations,setViolations]=useState<Violation[]>([]);
+  const [status,setStatus]=useState("");
+  const [editing,setEditing]=useState(false);
+  const [access,setAccess]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [layer,setLayer]=useState("top");
+  const [selected,setSelected]=useState<Cell|null>(null);
+  const [form,setForm]=useState(emptyForm);
+  const [formMode,setFormMode]=useState<"add"|"edit"|null>(null);
+  const [bagId,setBagId]=useState<number|null>(null);
+  const [moving,setMoving]=useState<number|null>(null);
 
-export function MapDetailPage() {
-  const { id } = useParams();
+  useEffect(()=>{
+    let cancelled=false;
+    setLoading(true);setError("");setViolations([]);setStatus("");setMap(null);setState(null);setSelected(null);setEditing(false);setAccess(false);setLayer("top");setFormMode(null);setMoving(null);
+    if(!id){setLoading(false);setError("Identificativo mappa non valido.");return;}
+    (async()=>{
+      try{
+        const data=await mapService.getById(id);
+        if(cancelled)return;
+        setMap(data);
+        const layout=await storageApi.state(id);
+        if(!cancelled)setState(layout);
+      }catch(e){if(!cancelled)setError(e instanceof Error?e.message:"Errore durante il caricamento.");}
+      finally{if(!cancelled)setLoading(false);}
+    })();
+    return ()=>{cancelled=true;};
+  },[id]);
+  useEffect(()=>{if(!token){setEditing(false);setFormMode(null);setMoving(null);}},[token]);
 
-  const [storageMap, setStorageMap] =
-    useState<StorageMap | null>(null);
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const [bags, setBags] = useState<Bag[]>([]);
-
-  const [selectedCell, setSelectedCell] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-
-  const [draggedBagId, setDraggedBagId] =
-    useState<number | null>(null);
-
-  const [dragOverCell, setDragOverCell] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-
-  const [form, setForm] = useState({
-    code: "",
-    wasteCode: "",
-    description: "",
-    color: "#2F855A",
-  });
-
-  useEffect(() => {
-    async function loadMap() {
-      if (!id) {
-        setError("Identificativo mappa non valido");
-        setLoading(false);
-        return;
-      }
-
-      try {
-        setLoading(true);
-        setError("");
-
-        const data = await mapService.getById(id);
-
-        setStorageMap(data);
-      } catch (error) {
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Errore durante il caricamento della mappa"
-        );
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadMap();
-  }, [id]);
-
-  function getBag(x: number, y: number) {
-    return bags.find(
-      (bag) => bag.x === x && bag.y === y
-    );
+  const bags=state?.bags??[];
+  const stackAt=(x:number,y:number)=>bags.filter(b=>b.positionX===x&&b.positionY===y).sort((a,b)=>a.positionZ-b.positionZ||a.id-b.id);
+  const selectedStack=selected?stackAt(selected.x,selected.y):[];
+  const selectedTop=selectedStack.at(-1);
+  const levels=Math.max(1,...bags.map(b=>Math.min(MAX_LAYER,b.positionZ)));
+  const occupiedCells=new Set(bags.filter(b=>b.positionX>=0&&b.positionX<COLS&&b.positionY>=0&&b.positionY<ROWS).map(b=>`${b.positionX}:${b.positionY}`)).size;
+  const canEdit=Boolean(token&&editing&&state?.status!=="CLOSED");
+  const activeBag=selectedStack.find(b=>b.id===bagId);
+  async function reload(){
+    if(!id)return;
+    setBusy(true);setError("");setViolations([]);setStatus("");
+    try{setState(await storageApi.state(id));setSelected(null);setFormMode(null);setMoving(null);}
+    catch(e){setError(e instanceof Error?e.message:"Errore durante il ricaricamento.");}
+    finally{setBusy(false);}
   }
-
-  function selectCell(x: number, y: number) {
-    const existingBag = getBag(x, y);
-
-    if (existingBag) {
-      setSelectedCell({ x, y });
-
-      setForm({
-        code: existingBag.code,
-        wasteCode: existingBag.wasteCode,
-        description: existingBag.description,
-        color: existingBag.color,
-      });
-
-      return;
-    }
-
-    setSelectedCell({ x, y });
-
-    setForm({
-      code: "",
-      wasteCode: "",
-      description: "",
-      color: "#2F855A",
-    });
+  async function mutate(mutation:Mutation){
+    if(!state||!id||!token||!canEdit||busy)return;
+    setBusy(true);setError("");setViolations([]);setStatus("");
+    try{
+      const data=await storageApi.mutate(token,id,state.revision,mutation);
+      setState(data);setFormMode(null);setMoving(null);setBagId(null);setStatus("Modifica salvata nel database.");
+      if(mutation.action==="add"||mutation.action==="move"){setSelected({x:mutation.positionX,y:mutation.positionY});setLayer(String(mutation.positionZ));}
+    }catch(e){
+      setError(e instanceof Error?e.message:"Modifica non riuscita.");
+      if(e instanceof StorageError)setViolations(e.violations);
+    }finally{setBusy(false);}
   }
-
-  function saveBag() {
-    if (
-      !selectedCell ||
-      !form.code.trim() ||
-      !form.wasteCode.trim()
-    ) {
-      return;
-    }
-
-    const existing = getBag(
-      selectedCell.x,
-      selectedCell.y
-    );
-
-    if (existing) {
-      setBags((current) =>
-        current.map((bag) =>
-          bag.id === existing.id
-            ? {
-                ...bag,
-                code: form.code.trim(),
-                wasteCode: form.wasteCode,
-                description:
-                  form.description.trim(),
-                color: form.color,
-              }
-            : bag
-        )
-      );
-    } else {
-      setBags((current) => [
-        ...current,
-        {
-          id: Date.now(),
-          code: form.code.trim(),
-          wasteCode: form.wasteCode,
-          description:
-            form.description.trim(),
-          color: form.color,
-          x: selectedCell.x,
-          y: selectedCell.y,
-        },
-      ]);
-    }
-
-    setSelectedCell(null);
+  function moveTo(movingId:number,x:number,y:number){
+    const bag=bags.find(b=>b.id===movingId);
+    if(!bag||!canEdit||busy)return;
+    if(bag.positionX===x&&bag.positionY===y){setMoving(null);return;}
+    const destination=stackAt(x,y);
+    const z=(destination.at(-1)?.positionZ??0)+1;
+    if(z>MAX_LAYER){setError("Limite tecnico di livelli raggiunto.");return;}
+    void mutate({action:"move",id:movingId,positionX:x,positionY:y,positionZ:z});
   }
-
-  function deleteBag() {
-    if (!selectedCell) {
-      return;
-    }
-
-    setBags((current) =>
-      current.filter(
-        (bag) =>
-          !(
-            bag.x === selectedCell.x &&
-            bag.y === selectedCell.y
-          )
-      )
-    );
-
-    setSelectedCell(null);
+  function selectCell(x:number,y:number){
+    if(moving!==null){moveTo(moving,x,y);return;}
+    setSelected({x,y});setFormMode(null);setBagId(null);setError("");setViolations([]);
   }
-
-  function startDragging(bagId: number) {
-    setDraggedBagId(bagId);
-    setSelectedCell(null);
+  function startAdd(){
+    if(!state?.catalog.length){setError("Censisci almeno un codice rifiuto nella legenda.");return;}
+    setForm(emptyForm);setBagId(null);setFormMode("add");
   }
-
-  function moveBagToCell(x: number, y: number) {
-    if (draggedBagId === null) {
-      return;
-    }
-
-    const destinationBag = getBag(x, y);
-
-    if (
-      destinationBag &&
-      destinationBag.id !== draggedBagId
-    ) {
-      setDraggedBagId(null);
-      setDragOverCell(null);
-      return;
-    }
-
-    setBags((current) =>
-      current.map((bag) =>
-        bag.id === draggedBagId
-          ? {
-              ...bag,
-              x,
-              y,
-            }
-          : bag
-      )
-    );
-
-    setDraggedBagId(null);
-    setDragOverCell(null);
-  }
-
-  if (loading) {
-    return (
-      <div className="page">
-        <p>Caricamento mappa...</p>
-      </div>
-    );
-  }
-
-  if (!storageMap) {
-    return (
-      <div className="page">
-        <div className="breadcrumb">
-          <Link to="/maps">Mappe</Link>
-        </div>
-
-        <h1>Mappa non trovata</h1>
-
-        {error && (
-          <div className="error-message">
-            {error}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="page">
-      <div className="breadcrumb">
-        <Link to="/practices">
-          Pratiche
-        </Link>
-
-        {storageMap.practiceId && (
-          <>
-            <span>›</span>
-
-            <Link
-              to={`/practices/${storageMap.practiceId}`}
-            >
-              {storageMap.practiceCode ||
-                `Pratica #${storageMap.practiceId}`}
-            </Link>
-          </>
-        )}
-
-        <span>›</span>
-
-        <span>{storageMap.name}</span>
-      </div>
-
-      <div className="page-header">
-        <div>
-          <span className="eyebrow">
-            MAPPA STOCCAGGIO
-          </span>
-
-          <h1>{storageMap.name}</h1>
-
-          <p>
-            {storageMap.location} ·{" "}
-            {storageMap.customer}
-          </p>
-
-          {storageMap.practiceId && (
-            <Link
-              to={`/practices/${storageMap.practiceId}`}
-              className="text-link"
-            >
-              ← Torna alla pratica
-            </Link>
-          )}
-        </div>
-
-        <div className="status-badge">
-          {storageMap.status === "ACTIVE"
-            ? "ATTIVA"
-            : storageMap.status === "DRAFT"
-              ? "BOZZA"
-              : "CHIUSA"}
-        </div>
-      </div>
-
+  function startEdit(b:Bag){setForm({code:b.code,description:b.description,eerCode:b.eerCode??""});setBagId(b.id);setFormMode("edit");}
+  if(loading)return <div className="page"><p>Caricamento mappa…</p></div>;
+  if(!map)return <div className="page"><Link to="/maps">← Mappe</Link><h1>Mappa non trovata</h1>{error&&<div className="error-message">{error}</div>}</div>;
+  return <div className="page storage-page">
+    <div className="breadcrumb"><Link to="/maps">Mappe</Link><span>›</span>{map.practiceId&&<><Link to={`/practices/${map.practiceId}`}>{map.practiceCode??`Pratica #${map.practiceId}`}</Link><span>›</span></>}<span>{map.name}</span></div>
+    <div className="page-header"><div><h1>{map.name}</h1><p>{map.location} · {map.customer}</p><p>Responsabile: {map.responsible}</p></div><div className="storage-inline"><span className="status-badge">{map.status==="ACTIVE"?"ATTIVA":map.status==="DRAFT"?"BOZZA":"CHIUSA"}</span>{state&&state.status!=="CLOSED"&&(editing?<button className="secondary-button button-reset" disabled={busy} onClick={()=>{setEditing(false);setMoving(null);setFormMode(null);}}>Termina modifica</button>:<button className="primary-button button-reset" onClick={()=>token?setEditing(true):setAccess(true)}>Modifica</button>)}</div></div>
+    {access&&!token&&<AdminAccess/>}
+    {access&&token&&!editing&&<div className="storage-access"><span>Accesso verificato.</span><button className="primary-button button-reset" onClick={()=>{setEditing(true);setAccess(false);}}>Apri editor</button></div>}
+    {error&&<div className="error-message" role="alert">{error}{violations.length>0&&<ul>{violations.map(v=><li key={v.key}><strong>{v.ruleName}:</strong> {v.message}</li>)}</ul>}</div>}
+    {status&&<div className="storage-success" role="status">{status}</div>}
+    {!state?<div className="content-card"><p>Layout non disponibile. Nessuna modifica è stata effettuata.</p><button className="secondary-button button-reset" onClick={reload} disabled={busy}>Riprova</button></div>:<>
       <div className="stats-grid">
-        <div className="stat-card">
-          <span>Sacchi presenti</span>
-          <strong>{bags.length}</strong>
-        </div>
-
-        <div className="stat-card">
-          <span>Posizioni libere</span>
-
-          <strong>
-            {GRID_COLS * GRID_ROWS - bags.length}
-          </strong>
-        </div>
-
-        <div className="stat-card">
-          <span>Tipologie rifiuto</span>
-
-          <strong>
-            {
-              new Set(
-                bags
-                  .map((bag) => bag.wasteCode)
-                  .filter(Boolean)
-              ).size
-            }
-          </strong>
-        </div>
+        <div className="stat-card"><span>Sacchi presenti</span><strong>{bags.length}</strong></div>
+        <div className="stat-card"><span>Celle a terra libere</span><strong>{COLS*ROWS-occupiedCells}</strong></div>
+        <div className="stat-card"><span>Codici rifiuto</span><strong>{new Set(bags.map(b=>b.eerCode).filter(Boolean)).size}</strong></div>
       </div>
-
-      <div className="content-card">
-        <div className="map-editor-header">
-          <div>
-            <h2>Mappa 2D</h2>
-
-            <p>
-              Seleziona una posizione per inserire un
-              sacco oppure trascina un sacco per
-              spostarlo.
-            </p>
-          </div>
-
-          <div className="map-legend">
-            <span>
-              <i className="legend-dot occupied" />
-              Occupato
-            </span>
-
-            <span>
-              <i className="legend-dot free" />
-              Libero
-            </span>
+      <div className="content-card storage-board-card">
+        <div className="map-editor-header"><div><h2>Mappa dall'alto</h2><p>{editing?"Modalità modifica · inserisci o sposta i sacchi in cima alle pile.":"Consulta le celle, gli strati e la legenda."}</p></div><button className="secondary-button button-reset" disabled={busy} onClick={reload}>Aggiorna</button></div>
+        <div className="storage-board-tools"><div className="form-group"><label htmlFor="layer-select">Vista</label><select id="layer-select" value={layer} onChange={e=>{setLayer(e.target.value);setFormMode(null);}}><option value="top">Vista dall'alto · sacco superiore</option>{Array.from({length:levels},(_,i)=><option value={i+1} key={i+1}>Strato {i+1}</option>)}</select></div><span className="status-badge">{state.rulesCount} regole attive</span></div>
+        {moving!==null&&<div className="storage-preview"><strong>Movimentazione di {bags.find(b=>b.id===moving)?.code}</strong><p>Seleziona la cella di destinazione. Il sacco sarà posizionato sul livello libero superiore.</p><button className="secondary-button button-reset" onClick={()=>setMoving(null)} disabled={busy}>Annulla</button></div>}
+        <div className="storage-board-scroll">
+          <div className="storage-board" style={{gridTemplateColumns:`30px repeat(${COLS}, minmax(68px,1fr))`}}>
+            <span/>{Array.from({length:COLS},(_,x)=><span className="storage-axis" key={x}>{x+1}</span>)}
+            {Array.from({length:ROWS},(_,y)=><div className="storage-board-row" key={y}><span className="storage-axis">{String.fromCharCode(65+y)}</span>{Array.from({length:COLS},(_,x)=>{
+              const stack=stackAt(x,y),top=stack.at(-1),visible=layer==="top"?top:stack.find(b=>b.positionZ===Number(layer));
+              const hasConflict=(visible?state.violations.some(v=>v.bagIds.includes(visible.id)):false)||(layer==="top"&&state.violations.some(v=>stack.some(b=>v.bagIds.includes(b.id))));
+              const draggable=Boolean(canEdit&&!busy&&visible&&visible.id===top?.id);
+              const active=selected?.x===x&&selected?.y===y;
+              return <button type="button" key={x} className={`storage-cell ${active?"storage-selected":""} ${hasConflict?"storage-conflict":""}`} style={visible?{backgroundColor:visible.color??"#64748b",color:textColor(visible.color)}:undefined} disabled={busy} aria-label={`${cellLabel(x,y)}, ${visible?.code??"libera nel livello"}, ${stack.length} sacchi`} onClick={()=>selectCell(x,y)} draggable={draggable} onDragStart={e=>{if(!draggable||!visible){e.preventDefault();return;}e.dataTransfer.setData("text/plain",String(visible.id));e.dataTransfer.effectAllowed="move";setMoving(visible.id);}} onDragOver={e=>{if(canEdit&&moving!==null){e.preventDefault();e.dataTransfer.dropEffect="move";}}} onDrop={e=>{if(canEdit&&moving!==null){e.preventDefault();moveTo(moving,x,y);}}} onDragEnd={()=>setMoving(null)}>
+                <span className="storage-cell-label">{cellLabel(x,y)}{hasConflict?" · !":""}</span>{visible?<><strong>{visible.code}</strong><small>{visible.eerCode??"Non censito"}</small></>:<span className="storage-empty">{editing?"+":"—"}</span>}<small>{stack.length? `${stack.length} sacch${stack.length===1?"o":"i"} · Z${visible?.positionZ??"—"}`:""}</small>
+              </button>;
+            })}</div>)}
           </div>
         </div>
-
-        {/* NUMERI COLONNE */}
-        <div className="board-column-numbers">
-          {Array.from({
-            length: GRID_COLS,
-          }).map((_, x) => (
-            <div
-              key={x}
-              className="board-column-number"
-            >
-              {x + 1}
-            </div>
-          ))}
-        </div>
-
-        {/* SCACCHIERA */}
-        <div className="warehouse-board">
-          <div className="board-corner" />
-
-          {Array.from({
-            length: GRID_COLS,
-          }).map((_, x) => (
-            <div
-              key={`column-${x}`}
-              className="board-column-label"
-            >
-              {x + 1}
-            </div>
-          ))}
-
-          {Array.from({
-            length: GRID_ROWS,
-          }).map((_, y) => (
-            <div
-              key={`row-${y}`}
-              className="board-row"
-            >
-              <div className="board-row-label">
-                {String.fromCharCode(65 + y)}
-              </div>
-
-              <div
-                className="board-row-cells"
-                style={{
-                  gridTemplateColumns: `repeat(${GRID_COLS}, 1fr)`,
-                }}
-              >
-                {Array.from({
-                  length: GRID_COLS,
-                }).map((_, x) => {
-                  const bag = getBag(x, y);
-
-                  const selected =
-                    selectedCell?.x === x &&
-                    selectedCell?.y === y;
-
-                  const isDragTarget =
-                    dragOverCell?.x === x &&
-                    dragOverCell?.y === y &&
-                    !bag;
-
-                  return (
-                    <button
-                      key={`${x}-${y}`}
-                      type="button"
-                      draggable={Boolean(bag)}
-                      className={`map-cell ${
-                        bag
-                          ? "map-cell-occupied"
-                          : ""
-                      } ${
-                        selected
-                          ? "map-cell-selected"
-                          : ""
-                      } ${
-                        isDragTarget
-                          ? "map-cell-drag-target"
-                          : ""
-                      }`}
-                      style={
-                        bag
-                          ? {
-                              backgroundColor:
-                                bag.color,
-                            }
-                          : undefined
-                      }
-                      onClick={() =>
-                        selectCell(x, y)
-                      }
-                      onDragStart={(event) => {
-                        if (!bag) {
-                          event.preventDefault();
-                          return;
-                        }
-
-                        startDragging(bag.id);
-
-                        event.dataTransfer.effectAllowed =
-                          "move";
-
-                        event.dataTransfer.setData(
-                          "text/plain",
-                          String(bag.id)
-                        );
-                      }}
-                      onDragOver={(event) => {
-                        event.preventDefault();
-
-                        if (!bag) {
-                          event.dataTransfer.dropEffect =
-                            "move";
-
-                          setDragOverCell({
-                            x,
-                            y,
-                          });
-                        }
-                      }}
-                      onDragLeave={() => {
-                        if (
-                          dragOverCell?.x === x &&
-                          dragOverCell?.y === y
-                        ) {
-                          setDragOverCell(null);
-                        }
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault();
-
-                        moveBagToCell(x, y);
-                      }}
-                      onDragEnd={() => {
-                        setDraggedBagId(null);
-                        setDragOverCell(null);
-                      }}
-                    >
-                      <span className="cell-position">
-                        {getPositionLabel(x, y)}
-                      </span>
-
-                      {bag ? (
-                        <div className="bag-cell-content">
-                          <strong>
-                            {bag.code}
-                          </strong>
-
-                          <small>
-                            {bag.wasteCode}
-                          </small>
-
-                          <span
-                            className="drag-hint"
-                            title="Trascina per spostare"
-                          >
-                            ⋮⋮
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="cell-add">
-                          +
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
+        <p className="storage-note">Griglia attuale: {COLS} × {ROWS} celle. Le dimensioni fisiche delle celle non sono ancora configurate.</p>
       </div>
-
-      {/* EDITOR SACCO */}
-      {selectedCell && (
-        <div className="content-card bag-editor">
-          <div className="bag-editor-title">
-            <div>
-              <span className="eyebrow">
-                POSIZIONE
-              </span>
-
-              <h2>
-                {getPositionLabel(
-                  selectedCell.x,
-                  selectedCell.y
-                )}
-              </h2>
-            </div>
-
-            <button
-              type="button"
-              className="secondary-button button-reset"
-              onClick={() =>
-                setSelectedCell(null)
-              }
-            >
-              Chiudi
-            </button>
-          </div>
-
-          <div className="form-grid">
-            <div className="form-group">
-              <label>Codice sacco *</label>
-
-              <input
-                value={form.code}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    code: event.target.value,
-                  })
-                }
-                placeholder="Es. SAC-001"
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Codice rifiuto *</label>
-
-              <select
-                value={form.wasteCode}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    wasteCode:
-                      event.target.value,
-                  })
-                }
-              >
-                <option value="">
-                  Seleziona codice rifiuto
-                </option>
-
-                {WASTE_CODES.map((code) => (
-                  <option
-                    key={code}
-                    value={code}
-                  >
-                    {code}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-group form-group-wide">
-              <label>Descrizione</label>
-
-              <input
-                value={form.description}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    description:
-                      event.target.value,
-                  })
-                }
-                placeholder="Es. Terra e rocce"
-              />
-            </div>
-
-            {/* SELEZIONE COLORE */}
-            <div className="form-group form-group-wide">
-              <label>
-                Colore identificativo
-              </label>
-
-              <div className="color-picker-grid">
-                {BAG_COLORS.map((color) => (
-                  <button
-                    key={color.value}
-                    type="button"
-                    className={`color-option ${
-                      form.color === color.value
-                        ? "selected"
-                        : ""
-                    }`}
-                    style={{
-                      backgroundColor:
-                        color.value,
-                    }}
-                    title={color.name}
-                    aria-label={color.name}
-                    onClick={() =>
-                      setForm({
-                        ...form,
-                        color: color.value,
-                      })
-                    }
-                  >
-                    {form.color ===
-                      color.value && "✓"}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="form-actions">
-            {getBag(
-              selectedCell.x,
-              selectedCell.y
-            ) && (
-              <button
-                type="button"
-                className="secondary-button button-reset"
-                onClick={deleteBag}
-              >
-                Rimuovi
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="primary-button button-reset"
-              onClick={saveBag}
-            >
-              Salva posizione
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+      {selected&&<div className="content-card"><div className="map-editor-header"><div><h2>Cella {cellLabel(selected.x,selected.y)}</h2><p>{selectedStack.length} sacchi sovrapposti, dal livello più basso al più alto.</p></div><button className="secondary-button button-reset" onClick={()=>{setSelected(null);setFormMode(null);setMoving(null);}}>Chiudi</button></div>
+        <div className="storage-stack">{[...selectedStack].reverse().map(b=><div key={b.id} className="storage-stack-item"><span className="storage-swatch" style={{background:b.color??"#64748b"}}/><div className="storage-stack-desc"><strong>Strato {b.positionZ} · {b.code}</strong><small>{b.eerCode??"Codice non censito"}{b.description?` · ${b.description}`:""}</small></div>{canEdit&&<div className="storage-inline"><button className="secondary-button button-reset" onClick={()=>startEdit(b)} disabled={busy}>Modifica</button>{b.id===selectedTop?.id&&<><button className="secondary-button button-reset" onClick={()=>{setMoving(b.id);setFormMode(null);}} disabled={busy}>Sposta</button><button className="storage-text-button storage-danger" onClick={()=>{if(window.confirm(`Confermi la rimozione del sacco ${b.code} dalla mappa?`))void mutate({action:"remove",id:b.id});}} disabled={busy}>Rimuovi</button></>}</div>}</div>)}{!selectedStack.length&&<p>Cella libera.</p>}</div>
+        {canEdit&&<div className="form-actions"><button className="primary-button button-reset" disabled={busy||(selectedTop?.positionZ??0)>=MAX_LAYER} onClick={startAdd}>+ Aggiungi al livello {(selectedTop?.positionZ??0)+1}</button></div>}
+        {canEdit&&formMode&&<form className="storage-bag-form" onSubmit={e=>{e.preventDefault();if(formMode==="edit"&&activeBag)void mutate({action:"edit",id:activeBag.id,...form});else void mutate({action:"add",...form,positionX:selected.x,positionY:selected.y,positionZ:(selectedTop?.positionZ??0)+1});}}>
+          <h3>{formMode==="edit"?`Modifica ${activeBag?.code??"sacco"}`:`Nuovo sacco · strato ${(selectedTop?.positionZ??0)+1}`}</h3>
+          <div className="form-grid"><div className="form-group"><label htmlFor="bag-code">Codice sacco *</label><input id="bag-code" maxLength={100} required value={form.code} onChange={e=>setForm({...form,code:e.target.value})}/></div><div className="form-group"><label htmlFor="bag-eer">Codice rifiuto *</label><select id="bag-eer" required value={form.eerCode} onChange={e=>setForm({...form,eerCode:e.target.value})}><option value="">Seleziona dalla legenda</option>{state.catalog.map(c=><option key={c.code} value={c.code}>{c.code} — {c.description}</option>)}</select></div><div className="form-group form-group-wide"><label htmlFor="bag-description">Descrizione</label><input id="bag-description" maxLength={500} value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></div></div>
+          <div className="form-actions"><button type="button" className="secondary-button button-reset" onClick={()=>setFormMode(null)}>Annulla</button><button className="primary-button button-reset" disabled={busy}>{busy?"Salvataggio…":"Salva posizione"}</button></div>
+        </form>}
+      </div>}
+      <div className="content-card"><div className="map-editor-header"><div><h2>Legenda e inventario</h2><p>Colore associato al codice rifiuto.</p></div><Link to="/configuration/storage" className="text-link">Configurazione</Link></div><div className="storage-legend">{state.catalog.map(c=><div key={c.code}><span className="storage-swatch" style={{background:c.color}}/><div><strong>{c.code}</strong><small>{c.description}{c.wasteGroup?` · ${c.wasteGroup}`:""}</small></div><strong>{bags.filter(b=>b.eerCode?.trim().toUpperCase()===c.code.trim().toUpperCase()).length}</strong></div>)}{!state.catalog.length&&<p>Nessun codice configurato nella legenda.</p>}</div></div>
+      <div className="content-card"><h2>Verifica stoccaggio</h2><p>{state.violations.length? `${state.violations.length} segnalazioni rilevate.`:"Nessun conflitto rilevato dalle regole configurate."} La verifica software non certifica la sicurezza fisica dello stoccaggio.</p>{state.violations.map(v=><div key={v.key} className={`storage-violation ${v.severity}`}><strong>{v.severity==="block"?"Bloccante":"Avviso"} · {v.ruleName}</strong><span>{v.message}</span></div>)}</div>
+    </>}
+  </div>;
 }

@@ -7,11 +7,14 @@ import { NewPracticePage } from "./pages/NewPracticePage";
 import { MapsPage } from "./pages/MapsPage";
 import { MapDetailPage } from "./pages/MapDetailPage";
 import { NewMapPage } from "./pages/NewMapPage";
+import { StorageRulesPage } from "./pages/StorageRulesPage";
+import { StorageAdminProvider } from "./storage/AdminContext";
 import "./App.css";
+import "./storage/storage.css";
 
 function App() {
   return (
-    <BrowserRouter>
+    <StorageAdminProvider><BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
           <Route path="/" element={<DashboardPage />} />
@@ -19,11 +22,12 @@ function App() {
           <Route path="/practices/:id" element={<PracticeDetailPage />} />
           <Route path="/practices/new" element={<NewPracticePage />} />
           <Route path="/maps" element={<MapsPage />} />
+          <Route path="/configuration/storage" element={<StorageRulesPage />} />
           <Route path="/maps/new" element={<NewMapPage />} />
           <Route path="/maps/:id" element={<MapDetailPage />} />
         </Route>
       </Routes>
-    </BrowserRouter>
+    </BrowserRouter></StorageAdminProvider>
   );
 }
 
