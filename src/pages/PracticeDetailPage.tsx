@@ -1,3 +1,5 @@
+import {useAuth} from "../auth/AuthContext";
+import {has} from "../auth/api";
 import { useEffect, useState } from "react";
 import {
   Link,
@@ -42,6 +44,7 @@ const mapStatusLabels: Record<
 };
 
 export function PracticeDetailPage() {
+  const {user}=useAuth();
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -367,12 +370,12 @@ export function PracticeDetailPage() {
               </p>
 
               <div className="form-actions">
-                <Link
+                {has(user,"write") && <Link
                   to={`/maps/new?practiceId=${practice.id}`}
                   className="primary-button"
                 >
                   Crea / associa mappa
-                </Link>
+                </Link>}
               </div>
             </>
           )}
@@ -406,7 +409,7 @@ export function PracticeDetailPage() {
               id="practiceStatus"
               value={practice.status}
               onChange={handleStatusChange}
-              disabled={savingStatus}
+              disabled={savingStatus || !has(user,"update")}
             >
               {statuses.map((status) => (
                 <option
@@ -483,7 +486,7 @@ export function PracticeDetailPage() {
               type="button"
               className="secondary-button button-reset"
               onClick={handleDelete}
-              disabled={deleting}
+              disabled={deleting || !has(user,"delete") || Boolean(storageMap)}
             >
               {deleting
                 ? "Eliminazione..."

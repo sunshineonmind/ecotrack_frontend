@@ -1,19 +1,29 @@
 from playwright.sync_api import sync_playwright, expect
 import os
-access_token="example-test-token-123456789012345678901"
+user=dict(id=1,firstName="CI",lastName="Admin",email="ci@example.test",phone="000",username="ci-admin",roleId=111,roleCode="ADMIN",roleLabel="Admin",permissions=dict(read=True,write=True,update=True,delete=True))
+logged_in=False
 catalog=[dict(code="TEST-A",description="Test A",color="#2F855A",wasteGroup="Gruppo A"),dict(code="TEST-B",description="Test B",color="#D49A2B",wasteGroup="Gruppo B")]
 rules=[]
 bags=[dict(id=1,code="SAC-001",description="Test A",eerCode="TEST-A",color="#2F855A",positionX=0,positionY=0,positionZ=1),dict(id=2,code="SAC-002",description="Test B",eerCode="TEST-B",color="#D49A2B",positionX=0,positionY=0,positionZ=2)]
 requests=[]
-def state(): return dict(bags=bags,catalog=catalog,rulesCount=len([r for r in rules if r["active"]]),violations=[],revision="fake-revision",status="ACTIVE")
+def state(): return dict(grid=dict(cols=10,rows=6),createdAt="2026-12-23T12:00:00Z",images=[],snapshots=[],bags=bags,catalog=catalog,rulesCount=len([r for r in rules if r["active"]]),violations=[],revision="fake-revision",status="ACTIVE")
 def handler(route):
     req=route.request; path=req.url.split("/api/")[1]; method=req.method
     requests.append((method,path))
-    if path=="maps/1":
+    global logged_in
+    if method not in ("GET","HEAD"):
+        assert req.headers.get("x-travelwaste-request")=="1"
+    if path=="auth/me":
+        if not logged_in: return route.fulfill(status=401,json={"message":"Accedi"})
+        data=user
+    elif path=="auth/login":
+        assert req.post_data_json["username"]=="ci-admin"
+        logged_in=True
+        data=user
+    elif path=="maps/1":
         data=dict(id=1,name="Area di prova",location="Magazzino test",customer="Cliente test",responsible="Responsabile test",status="ACTIVE",practiceId=None)
     elif path=="maps/1/storage":
         if method=="POST":
-            assert req.headers.get("authorization")=="Bearer "+access_token
             body=req.post_data_json
             if body["action"]=="add":
                 assert body["positionZ"]==3
@@ -22,7 +32,6 @@ def handler(route):
                 bags.append(dict(id=3,code=body["code"],description=body["description"],eerCode=body["eerCode"],color="#2F855A",positionX=body["positionX"],positionY=body["positionY"],positionZ=body["positionZ"]))
         data=state()
     else:
-        assert req.headers.get("authorization")=="Bearer "+access_token
         if path=="storage/config": data=dict(catalog=catalog,rules=rules)
         elif path=="storage/rules" and method=="POST":
             body=req.post_data_json
@@ -44,9 +53,13 @@ with sync_playwright() as p:
     page.on("pageerror",lambda e: errors.append(str(e)))
     page.route("**/api/**",handler)
     page.goto("http://127.0.0.1:4173/configuration/storage")
-    expect(page.get_by_role("heading",name="Accesso amministrativo")).to_be_visible()
-    page.get_by_label("Credenziale amministrativa").fill(access_token)
-    page.get_by_role("button",name="Accedi",exact=True).click()
+    expect(page.get_by_role("heading",name="Accedi a TravelWaste")).to_be_visible()
+    page.get_by_label("Username").fill("ci-admin")
+    page.get_by_label("Password").fill("ci-test-password-2026")
+    page.get_by_role("button",name="Login",exact=True).click()
+    expect(page.get_by_role("heading",name="Ciao, CI!")).to_be_visible()
+    page.goto("http://127.0.0.1:4173/configuration/storage")
+    expect(page.get_by_role("heading",name="Regole di stoccaggio")).to_be_visible()
     page.get_by_role("button",name="+ Nuova regola").click()
     page.get_by_label("Nome *").fill("Regola test")
     page.get_by_label("Seleziona origine").select_option("TEST-A")
@@ -66,7 +79,7 @@ with sync_playwright() as p:
     page.evaluate("window.history.pushState({}, '', '/maps/1'); window.dispatchEvent(new PopStateEvent('popstate'))")
     expect(page.get_by_role("heading",name="Area di prova")).to_be_visible()
     expect(page.get_by_role("button",name="A1, SAC-002, 2 sacchi")).to_be_visible()
-    page.get_by_label("Vista",exact=True).select_option("1")
+    page.get_by_label("Strato",exact=True).select_option("1")
     expect(page.get_by_role("button",name="A1, SAC-001, 2 sacchi")).to_be_visible()
     page.get_by_role("button",name="A1, SAC-001, 2 sacchi").click()
     expect(page.get_by_text("Strato 2 · SAC-002",exact=True)).to_be_visible()
@@ -80,7 +93,7 @@ with sync_playwright() as p:
     expect(page.get_by_text("Condizione di prova",exact=False)).to_be_visible()
     page.get_by_label("Codice sacco *").fill("SAC-003")
     page.get_by_role("button",name="Salva posizione").click()
-    expect(page.get_by_text("Modifica salvata nel database.")).to_be_visible()
+    expect(page.get_by_text("Modifica salvata.")).to_be_visible()
     expect(page.get_by_role("button",name="A1, SAC-003, 3 sacchi")).to_be_visible()
     if os.environ.get("UI_SCREENSHOTS"): page.screenshot(path="/tmp/ecotrack-map.png",full_page=True)
     page.set_viewport_size({"width":390,"height":844})

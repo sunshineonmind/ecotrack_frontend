@@ -1,3 +1,4 @@
+import {apiFetch} from "../auth/api";
 export interface MapBag {
   id: number;
   code: string;
@@ -37,6 +38,7 @@ export interface StorageMap {
   updatedAt?: string;
 
   bags?: MapBag[];
+  bagsCount?:number;
 }
 
 export interface CreateMapInput {
@@ -46,6 +48,8 @@ export interface CreateMapInput {
   responsible: string;
   notes?: string;
   createdBy?: string;
+  grid?:{cols:number;rows:number};
+  photo?:{mime:string;base64:string};
 }
 
 const API_URL = "/api/maps";
@@ -74,7 +78,7 @@ async function parseResponse<T>(
 
 export const mapService = {
   async getAll(): Promise<StorageMap[]> {
-    const response = await fetch(API_URL);
+    const response = await apiFetch(API_URL);
 
     return parseResponse<StorageMap[]>(response);
   },
@@ -82,7 +86,7 @@ export const mapService = {
   async getById(
     id: string | number
   ): Promise<StorageMap> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_URL}/${id}`
     );
 
@@ -92,7 +96,7 @@ export const mapService = {
   async getByPracticeId(
     practiceId: string | number
   ): Promise<StorageMap | null> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_URL}/practice/${practiceId}`
     );
 
@@ -111,7 +115,7 @@ export const mapService = {
   async create(
     input: CreateMapInput
   ): Promise<StorageMap> {
-    const response = await fetch(API_URL, {
+    const response = await apiFetch(API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

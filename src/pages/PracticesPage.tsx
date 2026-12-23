@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import {useAuth} from "../auth/AuthContext";
+import {has} from "../auth/api";
 import { Link } from "react-router-dom";
 import { practiceService } from "../services/practiceService";
 import type {
@@ -16,6 +18,7 @@ const statusLabels: Record<PracticeStatus, string> = {
 };
 
 export function PracticesPage() {
+  const {user}=useAuth();
   const [practices, setPractices] = useState<Practice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -50,9 +53,9 @@ export function PracticesPage() {
           </p>
         </div>
 
-        <Link to="/practices/new" className="primary-button">
+        {has(user,"write") && <Link to="/practices/new" className="primary-button">
           + Nuova pratica
-        </Link>
+        </Link>}
       </header>
 
       <section className="content-card">
@@ -80,12 +83,12 @@ export function PracticesPage() {
           <div>
             <p>Non sono ancora presenti pratiche.</p>
 
-            <Link
+            {has(user,"write") && <Link
               to="/practices/new"
               className="text-link"
             >
               Crea la prima pratica →
-            </Link>
+            </Link>}
           </div>
         )}
 

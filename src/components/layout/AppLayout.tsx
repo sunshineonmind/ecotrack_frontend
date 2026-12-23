@@ -1,66 +1,11 @@
-import { NavLink, Outlet } from "react-router-dom";
-import { useStorageAdmin } from "../../storage/AdminContext";
-
-export function AppLayout() {
-  const { token } = useStorageAdmin();
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">TW</div>
-          <div>
-            <div className="brand-name">TravelWaste</div>
-            <div className="brand-subtitle">Waste Management</div>
-          </div>
-        </div>
-
-        <nav className="navigation">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              `nav-item ${isActive ? "active" : ""}`
-            }
-          >
-            Dashboard
-          </NavLink>
-
-          <NavLink
-            to="/practices"
-            className={({ isActive }) =>
-              `nav-item ${isActive ? "active" : ""}`
-            }
-          >
-            Pratiche
-          </NavLink>
-
-          <NavLink
-            to="/maps"
-            className={({ isActive }) =>
-              `nav-item ${isActive ? "active" : ""}`
-            }
-          >
-            Mappe
-          </NavLink>
-          <div className="storage-nav-label">Configurazione</div>
-          <NavLink to="/configuration/storage" className={({isActive}) => `nav-item ${isActive?"active":""}`}>Regole di stoccaggio</NavLink>
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="user-avatar">{token?"AD":"TW"}</div>
-          <div>
-            <strong>{token?"Accesso amministrativo":"TravelWaste"}</strong>
-            <span>{token?"Temporaneo":"Accesso applicativo"}</span>
-          </div>
-        </div>
-      </aside>
-
-      <main className="main-content">
-        <nav className="storage-mobile-nav" aria-label="Navigazione mobile">
-          <NavLink end to="/">Home</NavLink><NavLink to="/practices">Pratiche</NavLink><NavLink to="/maps">Mappe</NavLink><NavLink to="/configuration/storage">Regole</NavLink>
-        </nav>
-        <Outlet />
-      </main>
-    </div>
-  );
+import {NavLink,Outlet,useNavigate} from "react-router-dom";
+import {useAuth} from "../../auth/AuthContext";
+import {has} from "../../auth/api";
+import {useState} from "react";
+export function AppLayout(){
+  const {user,logout}=useAuth(),navigate=useNavigate(),[error,setError]=useState("");
+  const read=has(user,"read"),admin=user?.roleCode==="ADMIN";
+  const groups=[{label:"",items:[["/home","Home"],...(read?[["/dashboard","Dashboard"]]:[])]},...(read?[{label:"Gestione",items:[["/practices","Pratiche"],["/maps","Mappe"],["/invoices","Fatture"]]},{label:"Risorse",items:[["/resources/OPERATOR","Operatori"],["/resources/LAB","Laboratori"],["/resources/TRANSPORTER","Trasportatori"],["/resources/DISPOSAL","Discariche"]]}]:[]),...(admin?[{label:"Configurazione",items:[["/configuration/storage","Regole e legenda"],["/configuration/users","Utenti e ruoli"]]}]:[]),{label:"Account",items:[["/profile","Profilo"]]}];
+  async function exit(){setError("");try{await logout();navigate("/",{replace:true});}catch(e){setError(e instanceof Error?e.message:"Logout non riuscito.");}}
+  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark">TW</div><div><div className="brand-name">TravelWaste</div><div className="brand-subtitle">Waste Management</div></div></div><nav className="navigation">{groups.map(g=><div className="nav-group" key={g.label||"home"}>{g.label&&<div className="storage-nav-label">{g.label}</div>}{g.items.map(([to,label])=><NavLink key={to} to={to} end={to==="/home"} className={({isActive})=>"nav-item "+(isActive?"active":"")}>{label}</NavLink>)}</div>)}</nav><div className="sidebar-footer"><div className="user-avatar">{user?.firstName.charAt(0)}{user?.lastName.charAt(0)}</div><div><strong>{user?.firstName} {user?.lastName}</strong><span>{user?.roleLabel}</span></div><button onClick={exit}>Logout</button>{error&&<span role="alert">{error}</span>}</div></aside><main className="main-content"><nav className="storage-mobile-nav" aria-label="Navigazione mobile"><NavLink to="/home">Home</NavLink>{read&&<><NavLink to="/practices">Pratiche</NavLink><NavLink to="/maps">Mappe</NavLink></>}<select className="mobile-menu-select" aria-label="Altre sezioni" value="" onChange={e=>{if(e.target.value)navigate(e.target.value);}}><option value="">Menu</option>{groups.flatMap(g=>g.items).map(([to,label])=><option key={to} value={to}>{label}</option>)}</select><button className="secondary-button button-reset" onClick={exit}>Esci</button></nav>{error&&<div className="error-message" role="alert">{error}</div>}<Outlet/></main></div>;
 }
