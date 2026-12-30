@@ -6,6 +6,8 @@ catalog=[dict(code="TEST-A",description="Test A",color="#2F855A",wasteGroup="Gru
 rules=[]
 bags=[dict(id=1,code="SAC-001",description="Test A",eerCode="TEST-A",color="#2F855A",positionX=0,positionY=0,positionZ=1),dict(id=2,code="SAC-002",description="Test B",eerCode="TEST-B",color="#D49A2B",positionX=0,positionY=0,positionZ=2)]
 requests=[]
+registration_roles=[dict(id=111,label="Admin"),dict(id=112,label="Produttore / Impresa"),dict(id=113,label="Operatore / Facchino"),dict(id=114,label="Chimico / Laboratorio"),dict(id=115,label="Trasportatore"),dict(id=116,label="Discarica")]
+pending_requests=[dict(id=1,firstName="CI",lastName="Da rifiutare",email="reject@example.test",phone="1234567",username="ci-reject",roleId=115,roleLabel="Trasportatore",createdAt="2026-12-30T12:00:00Z")]
 map_data=dict(id=1,name="Area di prova",location="Magazzino test",customer="Cliente test",responsible="Responsabile test",status="ACTIVE",practiceId=None)
 def state(): return dict(grid=dict(cols=10,rows=6),createdAt="2026-12-23T12:00:00Z",images=[],snapshots=[],bags=bags,catalog=catalog,rulesCount=len([r for r in rules if r["active"]]),violations=[],revision="fake-revision",status="ACTIVE")
 def handler(route):
@@ -21,6 +23,26 @@ def handler(route):
         assert req.post_data_json["username"]=="ci-admin"
         logged_in=True
         data=user
+    elif path=="registrations/options":
+        data=registration_roles
+    elif path=="registrations" and method=="POST":
+        body=req.post_data_json
+        assert body["roleId"]==114 and body["username"]=="ci-applicant"
+        assert body["password"]=="ci-register-password" and "active" not in body and "confirmation" not in body
+        public_fields={k:v for k,v in body.items() if k!="password"}
+        pending_requests.append(dict(public_fields,id=2,roleLabel="Chimico / Laboratorio",createdAt="2026-12-30T12:00:00Z"))
+        return route.fulfill(status=202,json={"message":"Richiesta inviata. L’account sarà utilizzabile dopo la conferma dell’amministratore."})
+    elif path=="registrations/pending":
+        assert logged_in and user["roleCode"]=="ADMIN"
+        data=pending_requests
+    elif path=="registrations/2/approve" and method=="POST":
+        assert logged_in and user["roleCode"]=="ADMIN"
+        pending_requests.remove(next(r for r in pending_requests if r["id"]==2))
+        data={"ok":True}
+    elif path=="registrations/1" and method=="DELETE":
+        assert logged_in and user["roleCode"]=="ADMIN"
+        pending_requests.remove(next(r for r in pending_requests if r["id"]==1))
+        data={"ok":True}
     elif path=="maps/1":
         if method=="PATCH":
             assert req.post_data_json["name"]=="Area aggiornata"
@@ -68,10 +90,45 @@ with sync_playwright() as p:
     page.route("**/api/**",handler)
     page.goto("http://127.0.0.1:4173/configuration/storage")
     expect(page.get_by_role("heading",name="Accedi a TravelWaste")).to_be_visible()
+    page.get_by_role("button",name="Crea account",exact=True).click()
+    expect(page.get_by_role("heading",name="Crea account",exact=True)).to_be_visible()
+    select=page.get_by_label("Tipologia di utenza *")
+    expect(select.locator("option[value='114']")).to_have_count(1)
+    expect(select.locator("option[value='111']")).to_have_count(0)
+    select.select_option("114")
+    page.get_by_label("Nome *",exact=True).fill("CI")
+    page.get_by_label("Cognome *",exact=True).fill("Applicant")
+    page.get_by_label("Telefono *",exact=True).fill("1234567")
+    page.get_by_label("Email *",exact=True).fill("applicant@example.test")
+    page.get_by_label("Username *",exact=True).fill("ci-applicant")
+    page.get_by_label("Password *",exact=True).fill("ci-register-password")
+    page.get_by_label("Conferma password *",exact=True).fill("ci-other-password")
+    page.get_by_role("button",name="Invia richiesta").click()
+    expect(page.get_by_role("alert")).to_have_text("Le password non coincidono.")
+    page.get_by_label("Conferma password *",exact=True).fill("ci-register-password")
+    page.set_viewport_size({"width":390,"height":844})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),"Registration mobile overflow"
+    if os.environ.get("UI_SCREENSHOTS"): page.screenshot(path="/tmp/ecotrack-registration-mobile.png",full_page=True)
+    page.get_by_role("button",name="Invia richiesta").click()
+    expect(page.get_by_role("status")).to_contain_text("Richiesta inviata")
+    expect(page.get_by_role("heading",name="Accedi a TravelWaste")).to_be_visible()
+    page.set_viewport_size({"width":1440,"height":1000})
     page.get_by_label("Username").fill("ci-admin")
     page.get_by_label("Password").fill("ci-test-password-2026")
     page.get_by_role("button",name="Login",exact=True).click()
     expect(page.get_by_role("heading",name="Ciao, CI!")).to_be_visible()
+    page.get_by_role("link",name="Account da confermare",exact=True).click()
+    expect(page.get_by_role("heading",name="Richieste in attesa (2)")).to_be_visible()
+    expect(page.get_by_text("ci-applicant",exact=True)).to_be_visible()
+    page.once("dialog",lambda d:d.accept())
+    page.get_by_role("button",name="Approva ci-applicant").click()
+    expect(page.get_by_role("status")).to_contain_text("Account approvato")
+    expect(page.get_by_role("heading",name="Richieste in attesa (1)")).to_be_visible()
+    page.once("dialog",lambda d:d.accept())
+    page.get_by_role("button",name="Rifiuta ci-reject").click()
+    expect(page.get_by_role("status")).to_have_text("Richiesta rifiutata.")
+    expect(page.get_by_text("Nessun account da confermare.")).to_be_visible()
+    assert not pending_requests
     page.goto("http://127.0.0.1:4173/configuration/storage")
     expect(page.get_by_role("heading",name="Regole di stoccaggio")).to_be_visible()
     page.get_by_role("button",name="+ Nuova regola").click()
@@ -171,6 +228,9 @@ with sync_playwright() as p:
     user.update(roleId=113,roleCode="OPERATOR",roleLabel="Operatore",permissions=dict(read=True,write=False,update=False,delete=False))
     page.goto("http://127.0.0.1:4173/configuration/storage")
     expect(page.get_by_role("heading",name="Accesso non autorizzato")).to_be_visible()
+    page.goto("http://127.0.0.1:4173/configuration/registrations")
+    expect(page.get_by_role("heading",name="Accesso non autorizzato")).to_be_visible()
+    expect(page.get_by_role("link",name="Account da confermare")).to_have_count(0)
     page.goto("http://127.0.0.1:4173/maps/1")
     expect(page.get_by_role("heading",name="Area aggiornata")).to_be_visible()
     expect(page.get_by_role("button",name="Modifica",exact=True)).to_have_count(0)

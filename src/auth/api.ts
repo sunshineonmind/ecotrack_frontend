@@ -19,3 +19,14 @@ export async function apiRequest<T>(url:string,method="GET",body?:unknown):Promi
 }
 export const authApi={me:()=>apiRequest<User>("/api/auth/me"),login:(username:string,password:string)=>apiRequest<User>("/api/auth/login","POST",{username,password}),logout:()=>apiRequest<{ok:boolean}>("/api/auth/logout","POST"),password:(oldPassword:string,newPassword:string)=>apiRequest<{ok:boolean}>("/api/auth/password","PUT",{oldPassword,newPassword})};
 export const has=(user:User|null,p:Permission)=>Boolean(user&&(user.roleCode==="ADMIN"||user.permissions[p]));
+
+export interface RegistrationRole {id:number;label:string}
+export interface RegistrationInput {firstName:string;lastName:string;email:string;phone:string;username:string;password:string;roleId:number}
+export interface PendingRegistration extends Omit<RegistrationInput,"password"> {id:number;roleLabel:string;createdAt:string}
+export const registrationApi={
+  options:()=>apiRequest<RegistrationRole[]>("/api/registrations/options"),
+  request:(data:RegistrationInput)=>apiRequest<{message:string}>("/api/registrations","POST",data),
+  pending:()=>apiRequest<PendingRegistration[]>("/api/registrations/pending"),
+  approve:(id:number)=>apiRequest<{ok:boolean}>(`/api/registrations/${id}/approve`,"POST",{}),
+  reject:(id:number)=>apiRequest<{ok:boolean}>(`/api/registrations/${id}`,"DELETE")
+};
