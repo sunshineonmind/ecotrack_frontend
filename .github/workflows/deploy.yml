@@ -6,9 +6,19 @@ on:
       - main
   workflow_dispatch:
 
+# Do not cancel an active production upload.
+concurrency:
+  group: travelwaste-frontend-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 12
 
     steps:
       - name: Checkout repository
@@ -26,6 +36,42 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Check that the authenticated backend is live
+        run: |
+          python3 - <<'PY'
+          import json
+          import urllib.error
+          import urllib.request
+
+          origin = "https://d1twz79fzyu4lb.cloudfront.net"
+
+          def verify(path, status, predicate, data=None, no_store=False):
+              headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
+              if data is not None:
+                  headers.update({"Content-Type": "application/json", "X-TravelWaste-Request": "1"})
+              req = urllib.request.Request(origin + path, headers=headers, data=data)
+              try:
+                  response = urllib.request.urlopen(req, timeout=15)
+              except urllib.error.HTTPError as error:
+                  response = error
+              with response:
+                  assert response.geturl() == origin + path, f"Unexpected redirect on {path}"
+                  assert response.status == status, f"Unexpected API status on {path}: {response.status}"
+                  assert response.headers.get_content_type() == "application/json", f"Unexpected API response on {path}"
+                  if no_store:
+                      assert "no-store" in response.headers.get("Cache-Control", "").lower(), f"Authentication response must not be cached: {path}"
+                  result = json.loads(response.read(16384))
+                  assert predicate(result), f"Unexpected API result on {path}"
+              print(f"Verified backend: {path} | HTTP {status}")
+
+          verify("/api/health", 200, lambda d: d.get("status") == "OK")
+          verify("/api/health/db", 200, lambda d: d.get("status") == "OK" and d.get("database") == "connected")
+          verify("/api/auth/me", 401, lambda d: isinstance(d.get("message"), str), no_store=True)
+          # An empty synthetic login checks routing and the required forwarded
+          # mutation header without submitting credentials or creating a session.
+          verify("/api/auth/login", 400, lambda d: isinstance(d.get("message"), str), data=b"{}", no_store=True)
+          PY
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -41,3 +87,45 @@ jobs:
           aws cloudfront create-invalidation \
             --distribution-id E2TBRO2QSPEXQA \
             --paths "/*"
+
+      - name: Verify the published frontend
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import pathlib
+          import time
+          import urllib.request
+          from html.parser import HTMLParser
+          from urllib.parse import urljoin
+
+          origin = "https://d1twz79fzyu4lb.cloudfront.net/"
+          dist = pathlib.Path("dist")
+
+          class Assets(HTMLParser):
+              paths = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  path = a.get("src") if tag == "script" else a.get("href") if tag == "link" and a.get("rel") == "stylesheet" else None
+                  if path and path.startswith("/assets/"):
+                      self.paths.append(path)
+
+          assets = Assets()
+          assets.feed((dist / "index.html").read_text())
+          assert assets.paths, "No frontend bundles detected"
+          paths = ["/index.html", *assets.paths]
+          for attempt in range(24):
+              try:
+                  for path in paths:
+                      expected = hashlib.sha256((dist / path.lstrip("/")).read_bytes()).digest()
+                      url = origin if path == "/index.html" else urljoin(origin, path)
+                      req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+                      with urllib.request.urlopen(req, timeout=15) as result:
+                          assert result.geturl() == url and result.status == 200
+                          assert hashlib.sha256(result.read()).digest() == expected
+                  print("Published CloudFront index and frontend assets match the tested build.")
+                  break
+              except (AssertionError, OSError):
+                  if attempt == 23:
+                      raise RuntimeError("The exact frontend build was not observed on CloudFront.")
+                  time.sleep(10)
+          PY

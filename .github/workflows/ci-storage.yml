@@ -1,0 +1,31 @@
+name: Storage frontend checks
+on:
+  push:
+    branches:
+      - feature/storage-rules
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run lint
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright
+      - run: playwright install --with-deps chromium
+      - name: Exercise rules form and map with synthetic API responses
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 &
+          for i in {1..20}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          python test/storage_ui.py

@@ -1,3 +1,4 @@
+import {apiFetch} from "../auth/api";
 import type {
   CreatePracticeInput,
   Practice,
@@ -29,13 +30,13 @@ async function parseResponse<T>(response: Response): Promise<T> {
 
 export const practiceService = {
   async getAll(): Promise<Practice[]> {
-    const response = await fetch(API_URL);
+    const response = await apiFetch(API_URL);
 
     return parseResponse<Practice[]>(response);
   },
 
   async getById(id: string | number): Promise<Practice> {
-    const response = await fetch(`${API_URL}/${id}`);
+    const response = await apiFetch(`${API_URL}/${id}`);
 
     return parseResponse<Practice>(response);
   },
@@ -43,7 +44,7 @@ export const practiceService = {
   async create(
     input: CreatePracticeInput
   ): Promise<Practice> {
-    const response = await fetch(API_URL, {
+    const response = await apiFetch(API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -58,7 +59,7 @@ export const practiceService = {
     id: string | number,
     input: UpdatePracticeInput
   ): Promise<void> {
-    const response = await fetch(`${API_URL}/${id}`, {
+    const response = await apiFetch(`${API_URL}/${id}`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
@@ -74,7 +75,7 @@ export const practiceService = {
     status: PracticeStatus,
     updatedBy?: string
   ): Promise<void> {
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_URL}/${id}/status`,
       {
         method: "PATCH",
@@ -92,7 +93,7 @@ export const practiceService = {
   },
 
   async delete(id: string | number): Promise<void> {
-    const response = await fetch(`${API_URL}/${id}`, {
+    const response = await apiFetch(`${API_URL}/${id}`, {
       method: "DELETE",
     });
 

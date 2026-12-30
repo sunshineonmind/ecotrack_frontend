@@ -1,726 +1,81 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import {
-  mapService,
-  type StorageMap,
-} from "../services/mapService";
+import {useEffect,useState} from "react";
+import type {FormEvent} from "react";
+import {Link,useParams} from "react-router-dom";
+import {mapService} from "../services/mapService";
+import type {StorageMap} from "../services/mapService";
+import {useAuth} from "../auth/AuthContext";
+import {has} from "../auth/api";
+import {storageApi,StorageError} from "../storage/api";
+import type {Bag,BagFields,Mutation,StorageState,Violation,LayoutEvent,SnapshotDetail} from "../storage/api";
+import {IsoMap} from "../storage/IsoMap";
+import {readPhoto} from "../storage/image";
+import type {ImagePayload} from "../storage/image";
 
-type Bag = {
-  id: number;
-  code: string;
-  wasteCode: string;
-  description: string;
-  color: string;
-  x: number;
-  y: number;
-};
-
-const GRID_COLS = 10;
-const GRID_ROWS = 6;
-
-const BAG_COLORS = [
-  { name: "Verde", value: "#2F855A" },
-  { name: "Verde chiaro", value: "#68A357" },
-  { name: "Lime", value: "#84CC16" },
-  { name: "Giallo", value: "#EAB308" },
-  { name: "Ambra", value: "#F59E0B" },
-  { name: "Arancione", value: "#EA580C" },
-  { name: "Rosso", value: "#DC2626" },
-  { name: "Bordeaux", value: "#991B1B" },
-  { name: "Rosa", value: "#DB2777" },
-  { name: "Fucsia", value: "#C026D3" },
-  { name: "Viola", value: "#7C3AED" },
-  { name: "Indaco", value: "#4F46E5" },
-  { name: "Blu", value: "#2563EB" },
-  { name: "Azzurro", value: "#0284C7" },
-  { name: "Ciano", value: "#0891B2" },
-  { name: "Turchese", value: "#0D9488" },
-  { name: "Marrone", value: "#92400E" },
-  { name: "Grigio", value: "#64748B" },
-  { name: "Grigio scuro", value: "#374151" },
-  { name: "Nero", value: "#18181B" },
-];
-
-const WASTE_CODES = [
-  "RIF-001",
-  "RIF-002",
-  "RIF-003",
-  "RIF-004",
-  "RIF-005",
-  "RIF-006",
-  "RIF-007",
-  "RIF-008",
-  "RIF-009",
-  "RIF-010",
-  "RIF-011",
-  "RIF-012",
-  "RIF-013",
-  "RIF-014",
-  "RIF-015",
-  "RIF-016",
-  "RIF-017",
-  "RIF-018",
-  "RIF-019",
-  "RIF-020",
-];
-
-function getPositionLabel(x: number, y: number) {
-  const rowLetter = String.fromCharCode(65 + y);
-  return `${rowLetter}${x + 1}`;
+const MAX_LAYER=100;
+type Cell={x:number;y:number};
+const emptyForm={code:"",description:"",eerCode:"",sizeClass:"",weightKg:"",packagingDate:"",notes:""};
+const rowLabel=(n:number)=>{let r="",x=n+1;while(x){x--;r=String.fromCharCode(65+x%26)+r;x=Math.floor(x/26);}return r;};
+const label=(x:number,y:number)=>rowLabel(y)+(x+1);
+const cellKey=(c:Cell)=>c.x+":"+c.y;
+const formatDate=(d?:string|null)=>d?new Date(d).toLocaleString("it-IT"):"—";
+const sizes:Record<string,string>={SMALL:"Piccolo",MEDIUM:"Medio",LARGE:"Grande"};
+function textColor(hex:string|null){
+ if(!hex||!/^#[0-9a-f]{6}$/i.test(hex))return "#fff";
+ const rgb=hex.slice(1).match(/../g)!.map(x=>parseInt(x,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+ return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?"#171f24":"#fff";
 }
-
-export function MapDetailPage() {
-  const { id } = useParams();
-
-  const [storageMap, setStorageMap] =
-    useState<StorageMap | null>(null);
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const [bags, setBags] = useState<Bag[]>([]);
-
-  const [selectedCell, setSelectedCell] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-
-  const [draggedBagId, setDraggedBagId] =
-    useState<number | null>(null);
-
-  const [dragOverCell, setDragOverCell] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-
-  const [form, setForm] = useState({
-    code: "",
-    wasteCode: "",
-    description: "",
-    color: "#2F855A",
-  });
-
-  useEffect(() => {
-    async function loadMap() {
-      if (!id) {
-        setError("Identificativo mappa non valido");
-        setLoading(false);
-        return;
-      }
-
-      try {
-        setLoading(true);
-        setError("");
-
-        const data = await mapService.getById(id);
-
-        setStorageMap(data);
-      } catch (error) {
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Errore durante il caricamento della mappa"
-        );
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadMap();
-  }, [id]);
-
-  function getBag(x: number, y: number) {
-    return bags.find(
-      (bag) => bag.x === x && bag.y === y
-    );
-  }
-
-  function selectCell(x: number, y: number) {
-    const existingBag = getBag(x, y);
-
-    if (existingBag) {
-      setSelectedCell({ x, y });
-
-      setForm({
-        code: existingBag.code,
-        wasteCode: existingBag.wasteCode,
-        description: existingBag.description,
-        color: existingBag.color,
-      });
-
-      return;
-    }
-
-    setSelectedCell({ x, y });
-
-    setForm({
-      code: "",
-      wasteCode: "",
-      description: "",
-      color: "#2F855A",
-    });
-  }
-
-  function saveBag() {
-    if (
-      !selectedCell ||
-      !form.code.trim() ||
-      !form.wasteCode.trim()
-    ) {
-      return;
-    }
-
-    const existing = getBag(
-      selectedCell.x,
-      selectedCell.y
-    );
-
-    if (existing) {
-      setBags((current) =>
-        current.map((bag) =>
-          bag.id === existing.id
-            ? {
-                ...bag,
-                code: form.code.trim(),
-                wasteCode: form.wasteCode,
-                description:
-                  form.description.trim(),
-                color: form.color,
-              }
-            : bag
-        )
-      );
-    } else {
-      setBags((current) => [
-        ...current,
-        {
-          id: Date.now(),
-          code: form.code.trim(),
-          wasteCode: form.wasteCode,
-          description:
-            form.description.trim(),
-          color: form.color,
-          x: selectedCell.x,
-          y: selectedCell.y,
-        },
-      ]);
-    }
-
-    setSelectedCell(null);
-  }
-
-  function deleteBag() {
-    if (!selectedCell) {
-      return;
-    }
-
-    setBags((current) =>
-      current.filter(
-        (bag) =>
-          !(
-            bag.x === selectedCell.x &&
-            bag.y === selectedCell.y
-          )
-      )
-    );
-
-    setSelectedCell(null);
-  }
-
-  function startDragging(bagId: number) {
-    setDraggedBagId(bagId);
-    setSelectedCell(null);
-  }
-
-  function moveBagToCell(x: number, y: number) {
-    if (draggedBagId === null) {
-      return;
-    }
-
-    const destinationBag = getBag(x, y);
-
-    if (
-      destinationBag &&
-      destinationBag.id !== draggedBagId
-    ) {
-      setDraggedBagId(null);
-      setDragOverCell(null);
-      return;
-    }
-
-    setBags((current) =>
-      current.map((bag) =>
-        bag.id === draggedBagId
-          ? {
-              ...bag,
-              x,
-              y,
-            }
-          : bag
-      )
-    );
-
-    setDraggedBagId(null);
-    setDragOverCell(null);
-  }
-
-  if (loading) {
-    return (
-      <div className="page">
-        <p>Caricamento mappa...</p>
-      </div>
-    );
-  }
-
-  if (!storageMap) {
-    return (
-      <div className="page">
-        <div className="breadcrumb">
-          <Link to="/maps">Mappe</Link>
-        </div>
-
-        <h1>Mappa non trovata</h1>
-
-        {error && (
-          <div className="error-message">
-            {error}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="page">
-      <div className="breadcrumb">
-        <Link to="/practices">
-          Pratiche
-        </Link>
-
-        {storageMap.practiceId && (
-          <>
-            <span>›</span>
-
-            <Link
-              to={`/practices/${storageMap.practiceId}`}
-            >
-              {storageMap.practiceCode ||
-                `Pratica #${storageMap.practiceId}`}
-            </Link>
-          </>
-        )}
-
-        <span>›</span>
-
-        <span>{storageMap.name}</span>
-      </div>
-
-      <div className="page-header">
-        <div>
-          <span className="eyebrow">
-            MAPPA STOCCAGGIO
-          </span>
-
-          <h1>{storageMap.name}</h1>
-
-          <p>
-            {storageMap.location} ·{" "}
-            {storageMap.customer}
-          </p>
-
-          {storageMap.practiceId && (
-            <Link
-              to={`/practices/${storageMap.practiceId}`}
-              className="text-link"
-            >
-              ← Torna alla pratica
-            </Link>
-          )}
-        </div>
-
-        <div className="status-badge">
-          {storageMap.status === "ACTIVE"
-            ? "ATTIVA"
-            : storageMap.status === "DRAFT"
-              ? "BOZZA"
-              : "CHIUSA"}
-        </div>
-      </div>
-
-      <div className="stats-grid">
-        <div className="stat-card">
-          <span>Sacchi presenti</span>
-          <strong>{bags.length}</strong>
-        </div>
-
-        <div className="stat-card">
-          <span>Posizioni libere</span>
-
-          <strong>
-            {GRID_COLS * GRID_ROWS - bags.length}
-          </strong>
-        </div>
-
-        <div className="stat-card">
-          <span>Tipologie rifiuto</span>
-
-          <strong>
-            {
-              new Set(
-                bags
-                  .map((bag) => bag.wasteCode)
-                  .filter(Boolean)
-              ).size
-            }
-          </strong>
-        </div>
-      </div>
-
-      <div className="content-card">
-        <div className="map-editor-header">
-          <div>
-            <h2>Mappa 2D</h2>
-
-            <p>
-              Seleziona una posizione per inserire un
-              sacco oppure trascina un sacco per
-              spostarlo.
-            </p>
-          </div>
-
-          <div className="map-legend">
-            <span>
-              <i className="legend-dot occupied" />
-              Occupato
-            </span>
-
-            <span>
-              <i className="legend-dot free" />
-              Libero
-            </span>
-          </div>
-        </div>
-
-        {/* NUMERI COLONNE */}
-        <div className="board-column-numbers">
-          {Array.from({
-            length: GRID_COLS,
-          }).map((_, x) => (
-            <div
-              key={x}
-              className="board-column-number"
-            >
-              {x + 1}
-            </div>
-          ))}
-        </div>
-
-        {/* SCACCHIERA */}
-        <div className="warehouse-board">
-          <div className="board-corner" />
-
-          {Array.from({
-            length: GRID_COLS,
-          }).map((_, x) => (
-            <div
-              key={`column-${x}`}
-              className="board-column-label"
-            >
-              {x + 1}
-            </div>
-          ))}
-
-          {Array.from({
-            length: GRID_ROWS,
-          }).map((_, y) => (
-            <div
-              key={`row-${y}`}
-              className="board-row"
-            >
-              <div className="board-row-label">
-                {String.fromCharCode(65 + y)}
-              </div>
-
-              <div
-                className="board-row-cells"
-                style={{
-                  gridTemplateColumns: `repeat(${GRID_COLS}, 1fr)`,
-                }}
-              >
-                {Array.from({
-                  length: GRID_COLS,
-                }).map((_, x) => {
-                  const bag = getBag(x, y);
-
-                  const selected =
-                    selectedCell?.x === x &&
-                    selectedCell?.y === y;
-
-                  const isDragTarget =
-                    dragOverCell?.x === x &&
-                    dragOverCell?.y === y &&
-                    !bag;
-
-                  return (
-                    <button
-                      key={`${x}-${y}`}
-                      type="button"
-                      draggable={Boolean(bag)}
-                      className={`map-cell ${
-                        bag
-                          ? "map-cell-occupied"
-                          : ""
-                      } ${
-                        selected
-                          ? "map-cell-selected"
-                          : ""
-                      } ${
-                        isDragTarget
-                          ? "map-cell-drag-target"
-                          : ""
-                      }`}
-                      style={
-                        bag
-                          ? {
-                              backgroundColor:
-                                bag.color,
-                            }
-                          : undefined
-                      }
-                      onClick={() =>
-                        selectCell(x, y)
-                      }
-                      onDragStart={(event) => {
-                        if (!bag) {
-                          event.preventDefault();
-                          return;
-                        }
-
-                        startDragging(bag.id);
-
-                        event.dataTransfer.effectAllowed =
-                          "move";
-
-                        event.dataTransfer.setData(
-                          "text/plain",
-                          String(bag.id)
-                        );
-                      }}
-                      onDragOver={(event) => {
-                        event.preventDefault();
-
-                        if (!bag) {
-                          event.dataTransfer.dropEffect =
-                            "move";
-
-                          setDragOverCell({
-                            x,
-                            y,
-                          });
-                        }
-                      }}
-                      onDragLeave={() => {
-                        if (
-                          dragOverCell?.x === x &&
-                          dragOverCell?.y === y
-                        ) {
-                          setDragOverCell(null);
-                        }
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault();
-
-                        moveBagToCell(x, y);
-                      }}
-                      onDragEnd={() => {
-                        setDraggedBagId(null);
-                        setDragOverCell(null);
-                      }}
-                    >
-                      <span className="cell-position">
-                        {getPositionLabel(x, y)}
-                      </span>
-
-                      {bag ? (
-                        <div className="bag-cell-content">
-                          <strong>
-                            {bag.code}
-                          </strong>
-
-                          <small>
-                            {bag.wasteCode}
-                          </small>
-
-                          <span
-                            className="drag-hint"
-                            title="Trascina per spostare"
-                          >
-                            ⋮⋮
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="cell-add">
-                          +
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* EDITOR SACCO */}
-      {selectedCell && (
-        <div className="content-card bag-editor">
-          <div className="bag-editor-title">
-            <div>
-              <span className="eyebrow">
-                POSIZIONE
-              </span>
-
-              <h2>
-                {getPositionLabel(
-                  selectedCell.x,
-                  selectedCell.y
-                )}
-              </h2>
-            </div>
-
-            <button
-              type="button"
-              className="secondary-button button-reset"
-              onClick={() =>
-                setSelectedCell(null)
-              }
-            >
-              Chiudi
-            </button>
-          </div>
-
-          <div className="form-grid">
-            <div className="form-group">
-              <label>Codice sacco *</label>
-
-              <input
-                value={form.code}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    code: event.target.value,
-                  })
-                }
-                placeholder="Es. SAC-001"
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Codice rifiuto *</label>
-
-              <select
-                value={form.wasteCode}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    wasteCode:
-                      event.target.value,
-                  })
-                }
-              >
-                <option value="">
-                  Seleziona codice rifiuto
-                </option>
-
-                {WASTE_CODES.map((code) => (
-                  <option
-                    key={code}
-                    value={code}
-                  >
-                    {code}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-group form-group-wide">
-              <label>Descrizione</label>
-
-              <input
-                value={form.description}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    description:
-                      event.target.value,
-                  })
-                }
-                placeholder="Es. Terra e rocce"
-              />
-            </div>
-
-            {/* SELEZIONE COLORE */}
-            <div className="form-group form-group-wide">
-              <label>
-                Colore identificativo
-              </label>
-
-              <div className="color-picker-grid">
-                {BAG_COLORS.map((color) => (
-                  <button
-                    key={color.value}
-                    type="button"
-                    className={`color-option ${
-                      form.color === color.value
-                        ? "selected"
-                        : ""
-                    }`}
-                    style={{
-                      backgroundColor:
-                        color.value,
-                    }}
-                    title={color.name}
-                    aria-label={color.name}
-                    onClick={() =>
-                      setForm({
-                        ...form,
-                        color: color.value,
-                      })
-                    }
-                  >
-                    {form.color ===
-                      color.value && "✓"}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="form-actions">
-            {getBag(
-              selectedCell.x,
-              selectedCell.y
-            ) && (
-              <button
-                type="button"
-                className="secondary-button button-reset"
-                onClick={deleteBag}
-              >
-                Rimuovi
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="primary-button button-reset"
-              onClick={saveBag}
-            >
-              Salva posizione
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+export function MapDetailPage(){const {id}=useParams();return id?<MapDetail key={id} id={id}/>:<div className="page">Mappa non trovata.</div>;}
+function MapDetail({id}:{id:string}){
+ const {user}=useAuth();
+ const [map,setMap]=useState<StorageMap|null>(null),[state,setState]=useState<StorageState|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[violations,setViolations]=useState<Violation[]>([]),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[editing,setEditing]=useState(false),[view,setView]=useState<"2d"|"3d"|"photos">("2d"),[layer,setLayer]=useState("top"),[selected,setSelected]=useState<Cell|null>(null),[form,setForm]=useState(emptyForm),[mode,setMode]=useState<"add"|"edit"|"batch"|null>(null),[bagId,setBagId]=useState<number|null>(null),[moving,setMoving]=useState<number|null>(null),[multi,setMulti]=useState(false),[cells,setCells]=useState<Cell[]>([]),[gridForm,setGridForm]=useState({cols:10,rows:6}),[resizeOpen,setResizeOpen]=useState(false),[photo,setPhoto]=useState<ImagePayload|null>(null),[photoDesc,setPhotoDesc]=useState(""),[photoBag,setPhotoBag]=useState(""),[events,setEvents]=useState<LayoutEvent[]|null>(null),[snapshot,setSnapshot]=useState<SnapshotDetail|null>(null);
+ async function reload(){setBusy(true);setError("");setViolations([]);try{const [m,s]=await Promise.all([mapService.getById(id),storageApi.state(id)]);setMap(m);setState(s);setGridForm(s.grid);setSelected(null);setMode(null);setMoving(null);setCells([]);}catch(e){setError(e instanceof Error?e.message:"Errore.");}finally{setBusy(false);setLoading(false);}}
+ useEffect(()=>{void reload();},[]);
+ const [metaForm,setMetaForm]=useState<{name:string;location:string;responsible:string;notes:string}|null>(null);
+ async function saveMetadata(e:FormEvent){e.preventDefault();if(!metaForm||!editing||!has(user,"update")||busy)return;setBusy(true);setError("");setNotice("");try{await mapService.updateMetadata(id,metaForm);setMap(await mapService.getById(id));setMetaForm(null);setNotice("Dati mappa aggiornati.");}catch(e){setError(e instanceof Error?e.message:"Errore.");}finally{setBusy(false);}}
+ const bags=state?.bags??[],grid=state?.grid??{cols:10,rows:6},stackAt=(x:number,y:number)=>bags.filter(b=>b.positionX===x&&b.positionY===y).sort((a,b)=>a.positionZ-b.positionZ||a.id-b.id),stack=selected?stackAt(selected.x,selected.y):[],top=stack.at(-1),active=stack.find(b=>b.id===bagId);
+ const canWrite=editing&&has(user,"write")&&state?.status!=="CLOSED",canUpdate=editing&&has(user,"update")&&state?.status!=="CLOSED",canDelete=editing&&has(user,"delete")&&state?.status!=="CLOSED";
+ const canEnter=state?.status!=="CLOSED"&&(has(user,"write")||has(user,"update")||has(user,"delete"));
+ const occupied=new Set(bags.filter(b=>b.positionX>=0&&b.positionX<grid.cols&&b.positionY>=0&&b.positionY<grid.rows).map(b=>b.positionX+":"+b.positionY)).size;
+ const levels=Math.max(1,...bags.map(b=>Math.min(MAX_LAYER,b.positionZ)));
+ const weight=bags.reduce((sum,b)=>sum+(b.weightKg??0),0),knownWeight=bags.filter(b=>b.weightKg!==null&&b.weightKg!==undefined).length;
+ async function apply(fn:()=>Promise<StorageState>,message:string){if(busy)return false;setBusy(true);setError("");setNotice("");setViolations([]);try{const next=await fn();setState(next);setGridForm(next.grid);setNotice(message);setMode(null);setMoving(null);setBagId(null);setEvents(null);return true;}catch(e){setError(e instanceof Error?e.message:"Operazione non riuscita.");if(e instanceof StorageError)setViolations(e.violations);return false;}finally{setBusy(false);}}
+ async function mutate(m:Mutation){if(!state)return;const ok=await apply(()=>storageApi.mutate(id,state.revision,m),"Modifica salvata.");if(ok&&(m.action==="add"||m.action==="move")){setSelected({x:m.positionX,y:m.positionY});setLayer(String(m.positionZ));}}
+ function moveTo(bid:number,x:number,y:number){const b=bags.find(b=>b.id===bid);if(!b||!canUpdate||busy)return;if(b.positionX===x&&b.positionY===y){setMoving(null);return;}const z=(stackAt(x,y).at(-1)?.positionZ??0)+1;if(z>MAX_LAYER){setError("Limite tecnico di livelli raggiunto.");return;}void mutate({action:"move",id:bid,positionX:x,positionY:y,positionZ:z});}
+ function clickCell(x:number,y:number){if(moving!==null){moveTo(moving,x,y);return;}if(multi){setCells(c=>c.some(p=>p.x===x&&p.y===y)?c.filter(p=>p.x!==x||p.y!==y):c.length<60?[...c,{x,y}]:c);return;}setSelected({x,y});setMode(null);setBagId(null);}
+ function startAdd(batch=false){if(!state?.catalog.length){setError("Censisci almeno un codice rifiuto nel catalogo.");return;}setForm(emptyForm);setMode(batch?"batch":"add");setBagId(null);}
+ function startEdit(b:Bag){setForm({code:b.code,description:b.description,eerCode:b.eerCode??"",sizeClass:b.sizeClass??"",weightKg:b.weightKg===null||b.weightKg===undefined?"":String(b.weightKg),packagingDate:b.packagingDate??"",notes:b.notes??""});setBagId(b.id);setMode("edit");}
+ function fields():BagFields{return {...form,sizeClass:form.sizeClass||null,weightKg:form.weightKg===""?null:Number(form.weightKg),packagingDate:form.packagingDate||null,notes:form.notes||null};}
+ async function saveBag(e:FormEvent){e.preventDefault();if(!state)return;
+  if(mode==="batch"&&canWrite){const f=fields();if(!cells.length)return;const items=cells.map(c=>({...f,code:f.code+"-"+label(c.x,c.y),positionX:c.x,positionY:c.y,positionZ:(stackAt(c.x,c.y).at(-1)?.positionZ??0)+1}));if(await apply(()=>storageApi.batch(id,state.revision,items),"Sacchi inseriti in un'unica operazione.")){setCells([]);setMulti(false);}return;}
+  if(mode==="edit"&&active&&canUpdate)await mutate({action:"edit",id:active.id,...fields()});
+  else if(mode==="add"&&selected&&canWrite)await mutate({action:"add",...fields(),positionX:selected.x,positionY:selected.y,positionZ:(top?.positionZ??0)+1});
+ }
+ async function loadHistory(){setError("");try{setEvents(await storageApi.events(id));}catch(e){setError(e instanceof Error?e.message:"Errore.");}}
+ async function loadSnapshot(sid:number){try{setSnapshot(await storageApi.snapshot(id,sid));}catch(e){setError(e instanceof Error?e.message:"Errore.");}}
+ async function upload(e:FormEvent){e.preventDefault();if(!photo)return;if(await apply(()=>storageApi.photo(id,photo,photoDesc,photoBag||undefined),"Foto salvata.")){setPhoto(null);setPhotoDesc("");setPhotoBag("");}}
+ function bagForm(){return <form className="storage-bag-form" onSubmit={saveBag}><h3>{mode==="batch"?`Inserimento multiplo · ${cells.length} celle`:mode==="edit"?`Modifica ${active?.code??"sacco"}`:`Nuovo sacco · strato ${(top?.positionZ??0)+1}`}</h3><div className="form-grid"><div className="form-group"><label htmlFor="bag-code">{mode==="batch"?"Prefisso codice *":"Codice sacco *"}</label><input id="bag-code" maxLength={mode==="batch"?90:100} required value={form.code} onChange={e=>setForm({...form,code:e.target.value})}/>{mode==="batch"&&<small>Al prefisso viene aggiunta la posizione della cella, ad es. -A1.</small>}</div><div className="form-group"><label htmlFor="bag-eer">Codice rifiuto *</label><select id="bag-eer" required value={form.eerCode} onChange={e=>setForm({...form,eerCode:e.target.value})}><option value="">Seleziona</option>{state?.catalog.map(c=><option key={c.code} value={c.code}>{c.code} · {c.name??c.description}</option>)}</select></div><div className="form-group"><label htmlFor="bag-description">Descrizione</label><input id="bag-description" maxLength={500} value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></div><div className="form-group"><label htmlFor="bag-size">Dimensione</label><select id="bag-size" value={form.sizeClass} onChange={e=>setForm({...form,sizeClass:e.target.value})}><option value="">Non specificata</option>{Object.entries(sizes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></div><div className="form-group"><label htmlFor="bag-weight">Peso (kg)</label><input id="bag-weight" type="number" step=".001" min="0" value={form.weightKg} onChange={e=>setForm({...form,weightKg:e.target.value})}/></div><div className="form-group"><label htmlFor="bag-date">Data confezionamento</label><input id="bag-date" type="date" value={form.packagingDate} onChange={e=>setForm({...form,packagingDate:e.target.value})}/></div><div className="form-group form-group-wide"><label htmlFor="bag-notes">Note</label><textarea id="bag-notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div></div><div className="form-actions"><button type="button" className="secondary-button button-reset" onClick={()=>setMode(null)}>Annulla</button><button className="primary-button button-reset" disabled={busy}>{mode==="batch"?"Salva posizioni":"Salva posizione"}</button></div></form>;}
+ if(loading)return <div className="page">Caricamento mappa…</div>;
+ if(!map||!state)return <div className="page"><Link to="/maps">← Mappe</Link><h1>Mappa non disponibile</h1><p role="alert">{error}</p><button className="secondary-button button-reset" onClick={reload}>Riprova</button></div>;
+ return <div className="page storage-page"><div className="breadcrumb"><Link to="/maps">Mappe</Link><span>›</span>{map.practiceId&&<><Link to={"/practices/"+map.practiceId}>{map.practiceCode??"Pratica"}</Link><span>›</span></>}{map.name}</div>
+  <div className="page-header"><div><h1>{map.name}</h1><p>{map.location} · {map.customer}</p><p>Responsabile: {map.responsible}</p></div><div className="storage-inline"><span className="status-badge">{state.status==="ACTIVE"?"ATTIVA":state.status==="DRAFT"?"BOZZA":"CHIUSA"}</span>{canEnter&&(editing?<button className="secondary-button button-reset" onClick={()=>{setEditing(false);setMode(null);setMoving(null);setMulti(false);setCells([]);setResizeOpen(false);setMetaForm(null);}}>Termina modifica</button>:<button className="primary-button button-reset" onClick={()=>setEditing(true)}>Modifica</button>)}</div></div>
+  {error&&<div className="error-message" role="alert">{error}{violations.length>0&&<ul>{violations.map(v=><li key={v.key}><strong>{v.ruleName}:</strong> {v.message}</li>)}</ul>}</div>}{notice&&<div className="storage-success" role="status">{notice}</div>}
+  <div className="content-card map-meta"><div><small>Creato il</small><strong>{formatDate(state.createdAt)}</strong></div><div><small>Ultima conferma</small><strong>{state.snapshots[0]?formatDate(state.snapshots[0].confirmedAt):"Non confermata"}</strong></div><div><small>Confermata da</small><strong>{state.snapshots[0]?.confirmedBy??"—"}</strong></div>{map.notes&&<p>{map.notes}</p>}</div>
+  {canUpdate&&<div className="content-card"><div className="map-editor-header"><h2>Dati mappa</h2>{!metaForm&&<button className="secondary-button button-reset" onClick={()=>setMetaForm({name:map.name,location:map.location,responsible:map.responsible,notes:map.notes??""})}>Modifica dati</button>}</div>{metaForm&&<form onSubmit={saveMetadata}><div className="form-grid">{([["name","Nome",150],["location","Luogo",255],["responsible","Responsabile",255]] as const).map(([field,label,max])=><div className="form-group" key={field}><label htmlFor={"meta-"+field}>{label} *</label><input id={"meta-"+field} required maxLength={max} value={metaForm[field]} onChange={e=>setMetaForm({...metaForm,[field]:e.target.value})}/></div>)}<div className="form-group form-group-wide"><label htmlFor="meta-notes">Note</label><textarea id="meta-notes" maxLength={5000} value={metaForm.notes} onChange={e=>setMetaForm({...metaForm,notes:e.target.value})}/></div></div><div className="storage-inline"><button className="primary-button button-reset" disabled={busy}>Salva dati</button><button type="button" className="secondary-button button-reset" disabled={busy} onClick={()=>setMetaForm(null)}>Annulla</button></div></form>}</div>}
+  <div className="stats-grid"><div className="stat-card"><span>Sacchi presenti</span><strong>{bags.length}</strong></div><div className="stat-card"><span>Celle a terra libere</span><strong>{grid.cols*grid.rows-occupied}</strong></div><div className="stat-card"><span>Peso censito (kg)</span><strong>{weight.toLocaleString("it-IT",{maximumFractionDigits:3})}</strong><small>{knownWeight}/{bags.length} pesati</small></div></div>
+  <div className="content-card storage-board-card"><div className="map-editor-header"><div><h2>Area di stoccaggio</h2><p>{editing?"Modalità modifica":"Consultazione in sola lettura"}</p></div><div className="storage-inline"><button className="secondary-button button-reset" disabled={busy} onClick={reload}>Aggiorna</button>{canUpdate&&<button className="primary-button button-reset" disabled={busy} onClick={()=>{if(window.confirm("Confermare e conservare uno snapshot della disposizione attuale?"))void apply(()=>storageApi.confirm(id,state.revision),"Snapshot confermato.");}}>Conferma mappa</button>}</div></div>
+  <div className="storage-tabs" aria-label="Visualizzazione mappa">{([["2d","Vista 2D"],["3d","Vista 3D"],["photos","Foto reali"]] as const).map(([v,l])=><button key={v} className={view===v?"selected":""} onClick={()=>setView(v)}>{l}</button>)}</div>
+  {view==="2d"?<><div className="storage-board-tools"><div className="form-group"><label htmlFor="layer-select">Strato</label><select id="layer-select" value={layer} onChange={e=>setLayer(e.target.value)}><option value="top">Vista dall'alto · sacco superiore</option>{Array.from({length:levels},(_,i)=><option key={i+1} value={i+1}>Strato {i+1}</option>)}</select></div><span>{state.rulesCount} regole attive</span>{canUpdate&&<button className="secondary-button button-reset" onClick={()=>setResizeOpen(!resizeOpen)}>Dimensioni</button>}{canWrite&&<button className="secondary-button button-reset" onClick={()=>{setMulti(!multi);setCells([]);setSelected(null);setMode(null);setMoving(null);}}>{multi?"Termina selezione":"Selezione multipla"}</button>}</div>
+  {resizeOpen&&canUpdate&&<form className="storage-preview form-grid" onSubmit={e=>{e.preventDefault();void apply(()=>storageApi.resize(id,state.revision,gridForm),"Dimensioni aggiornate.");}}><div className="form-group"><label htmlFor="resize-cols">Colonne</label><input id="resize-cols" type="number" min={1} max={50} required value={gridForm.cols} onChange={e=>setGridForm({...gridForm,cols:Number(e.target.value)})}/></div><div className="form-group"><label htmlFor="resize-rows">Righe</label><input id="resize-rows" type="number" min={1} max={50} required value={gridForm.rows} onChange={e=>setGridForm({...gridForm,rows:Number(e.target.value)})}/></div><button className="primary-button button-reset" disabled={busy}>Salva dimensioni</button></form>}
+  {moving!==null&&<div className="storage-preview"><strong>Sposta {bags.find(b=>b.id===moving)?.code}</strong><p>Seleziona una cella di destinazione.</p><button className="secondary-button button-reset" onClick={()=>setMoving(null)}>Annulla</button></div>}
+  {multi&&<div className="storage-preview"><strong>{cells.length} celle selezionate</strong><p>{cells.map(c=>label(c.x,c.y)).join(", ")}</p><button className="primary-button button-reset" disabled={!cells.length||busy} onClick={()=>startAdd(true)}>Aggiungi sacchi</button></div>}
+  <div className="storage-board-scroll"><div className="storage-board" style={{gridTemplateColumns:`30px repeat(${grid.cols}, minmax(78px,1fr))`,minWidth:Math.max(300,grid.cols*83+30)}}><span/>{Array.from({length:grid.cols},(_,x)=><span className="storage-axis" key={x}>{x+1}</span>)}{Array.from({length:grid.rows},(_,y)=><div className="storage-board-row" key={y}><span className="storage-axis">{rowLabel(y)}</span>{Array.from({length:grid.cols},(_,x)=>{const s=stackAt(x,y),t=s.at(-1),visible=layer==="top"?t:s.find(b=>b.positionZ===Number(layer)),ghost=!visible&&layer!=="top"?s.filter(b=>b.positionZ<Number(layer)).at(-1):undefined,conflict=s.some(b=>state.violations.some(v=>v.bagIds.includes(b.id))),marked=(selected?.x===x&&selected?.y===y)||cells.some(c=>cellKey(c)===cellKey({x,y})),drag=Boolean(canUpdate&&!multi&&!busy&&visible&&visible.id===t?.id),c=visible?.color??ghost?.color??null;
+   return <button type="button" key={x} className={`storage-cell ${marked?"storage-selected":""} ${conflict?"storage-conflict":""} ${ghost?"storage-ghost":""}`} style={c?{backgroundColor:c,color:textColor(c)}:undefined} disabled={busy} aria-label={`${label(x,y)}, ${visible?.code??"libera nel livello"}, ${s.length} sacchi`} aria-pressed={marked} onClick={()=>clickCell(x,y)} draggable={drag} onDragStart={e=>{if(!drag||!visible){e.preventDefault();return;}e.dataTransfer.setData("text/plain",String(visible.id));setMoving(visible.id);}} onDragOver={e=>{if(canUpdate&&moving!==null)e.preventDefault();}} onDrop={e=>{if(canUpdate&&moving!==null){e.preventDefault();moveTo(moving,x,y);}}} onDragEnd={()=>setMoving(null)}><span className="storage-cell-label">{label(x,y)}{conflict?" · !":""}</span>{visible?<><strong>{visible.code}</strong><small>{visible.eerCode??"Non censito"}{visible.sizeClass?" · "+sizes[visible.sizeClass]:""}</small></>:ghost?<small>Strato sotto · {ghost.code}</small>:<span className="storage-empty">{editing?"+":"—"}</span>}<small>{s.length?`${s.length} sacch${s.length===1?"o":"i"} · Z${visible?.positionZ??"—"}`:""}</small></button>;
+  })}</div>)}</div></div><p className="storage-note">{grid.cols} × {grid.rows} celle · scorri orizzontalmente per consultare tutta la griglia. La dimensione fisica resta da misurare.</p>{mode==="batch"&&multi&&bagForm()}</>:view==="3d"?<IsoMap bags={bags} grid={grid}/>:<><div className="photo-grid">{state.images.map(img=><figure key={img.id}><a href={storageApi.photoUrl(id,img.id)} target="_blank" rel="noreferrer"><img src={storageApi.photoUrl(id,img.id)} alt={img.description??"Foto stoccaggio"}/></a><figcaption>{img.description??"Foto area"}{img.bagCode?" · Sacco "+img.bagCode:""}<small>{img.createdBy} · {formatDate(img.createdAt)}</small></figcaption></figure>)}</div>{!state.images.length&&<p>Nessuna foto ancora caricata.</p>}{canWrite&&<form className="storage-bag-form" onSubmit={upload}><h3>Carica fotografia</h3><div className="form-grid"><div className="form-group"><label htmlFor="map-image">Immagine (max 2 MB)</label><input id="map-image" type="file" accept="image/jpeg,image/png,image/webp" required onChange={async e=>{const f=e.target.files?.[0];try{setPhoto(f?await readPhoto(f):null);setError("");}catch(e){setPhoto(null);setError(e instanceof Error?e.message:"Errore.");}}}/></div><div className="form-group"><label htmlFor="photo-bag">Associazione</label><select id="photo-bag" value={photoBag} onChange={e=>setPhotoBag(e.target.value)}><option value="">Area di stoccaggio</option>{bags.map(b=><option key={b.id}>{b.code}</option>)}</select></div><div className="form-group form-group-wide"><label htmlFor="photo-desc">Descrizione</label><input id="photo-desc" value={photoDesc} onChange={e=>setPhotoDesc(e.target.value)}/></div></div><button className="primary-button button-reset" disabled={!photo||busy}>Salva foto</button></form>}</>}
+  </div>
+  {selected&&!multi&&view==="2d"&&<div className="content-card"><div className="map-editor-header"><div><h2>Cella {label(selected.x,selected.y)}</h2><p>{stack.length} sacchi fisici · livelli dal più alto al più basso.</p></div><button className="secondary-button button-reset" onClick={()=>{setSelected(null);setMode(null);}}>Chiudi</button></div>{[...stack].reverse().map(b=><div key={b.id} className="storage-stack-item"><span className="storage-swatch" style={{background:b.color??"#64748b"}}/><div className="storage-stack-desc"><strong>Strato {b.positionZ} · {b.code}</strong><small>{b.eerCode??"Non censito"} · {b.description} · {b.weightKg??"—"} kg · {sizes[b.sizeClass??""]??"Dimensione non specificata"}</small><small>Operatore: {b.operatorName??"—"} · Data: {b.packagingDate??"—"}{b.notes?" · "+b.notes:""}</small></div><div className="storage-inline">{canUpdate&&<button className="secondary-button button-reset" onClick={()=>startEdit(b)}>Modifica</button>}{b.id===top?.id&&canUpdate&&<button className="secondary-button button-reset" onClick={()=>{setMoving(b.id);setMode(null);}}>Sposta</button>}{b.id===top?.id&&canDelete&&<button className="storage-text-button storage-danger" onClick={()=>{if(window.confirm("Rimuovere "+b.code+"?"))void mutate({action:"remove",id:b.id});}}>Rimuovi</button>}</div></div>)}{!stack.length&&<p>Cella libera.</p>}{canWrite&&<div className="form-actions"><button className="primary-button button-reset" disabled={busy||(top?.positionZ??0)>=MAX_LAYER} onClick={()=>startAdd()}>+ Aggiungi al livello {(top?.positionZ??0)+1}</button></div>}{mode&&mode!=="batch"&&bagForm()}</div>}
+  <div className="content-card"><div className="map-editor-header"><div><h2>Legenda e inventario</h2><p>Tempi operativi configurati dalla data di creazione mappa.</p></div>{user?.roleCode==="ADMIN"&&<Link to="/configuration/storage" className="text-link">Configurazione</Link>}</div><div className="storage-table-wrap"><table className="storage-table"><thead><tr><th>Codice / Rifiuto</th><th>Sacchi</th><th>Peso censito</th><th>Pericolosità</th><th>Tempo residuo</th></tr></thead><tbody>{state.catalog.map(c=>{const list=bags.filter(b=>b.eerCode?.toUpperCase()===c.code.toUpperCase()),days=c.disposalDays?Math.ceil((new Date(state.createdAt).getTime()+c.disposalDays*86400000-Date.now())/86400000):null;return <tr key={c.code}><td><span className="storage-swatch" style={{background:c.color}}/> <strong>{c.code} · {c.name??c.description}</strong>{c.hasImage&&<img className="catalog-thumb" src={storageApi.catalogImage(c.code)} alt="Icona rifiuto"/>}<small>{c.description}</small></td><td>{list.length}</td><td>{list.reduce((s,b)=>s+(b.weightKg??0),0).toLocaleString("it-IT")} kg</td><td>{c.hazard==="HAZARDOUS"?"Pericoloso":c.hazard==="NON_HAZARDOUS"?"Non pericoloso":"Non classificato"}</td><td>{!list.length||days===null?"—":days<0?<strong className="storage-danger">Scaduto da {-days} g</strong>:days+" giorni"}</td></tr>;})}</tbody></table></div><p className="storage-note">I termini configurati sono obiettivi operativi; non attestano la conformità normativa.</p></div>
+  <div className="content-card"><h2>Verifica stoccaggio</h2><p>{state.violations.length?state.violations.length+" segnalazioni":"Nessun conflitto rilevato dalle regole configurate."} La verifica software non certifica la sicurezza fisica.</p>{state.violations.map(v=><div className={"storage-violation "+v.severity} key={v.key}><strong>{v.ruleName} · {v.severity==="block"?"Bloccante":"Avviso"}</strong>{v.message}</div>)}</div>
+  <div className="content-card"><div className="map-editor-header"><h2>Storico movimentazioni</h2><button className="secondary-button button-reset" onClick={loadHistory}>Carica storico</button></div>{events&&(events.length?<div className="storage-table-wrap"><table className="storage-table"><thead><tr><th>Data</th><th>Sacco</th><th>Operazione</th><th>Da</th><th>A</th><th>Operatore</th></tr></thead><tbody>{events.map(e=><tr key={e.id}><td>{formatDate(e.createdAt)}</td><td>{e.afterBag?.code??e.beforeBag?.code}</td><td>{({add:"Inserimento",edit:"Modifica",move:"Spostamento",remove:"Rimozione"})[e.action]}</td><td>{e.beforeBag?label(e.beforeBag.positionX,e.beforeBag.positionY)+" / Z"+e.beforeBag.positionZ:"—"}</td><td>{e.afterBag?label(e.afterBag.positionX,e.afterBag.positionY)+" / Z"+e.afterBag.positionZ:"—"}</td><td>{e.actor}</td></tr>)}</tbody></table></div>:<p>Nessuna movimentazione.</p>)}</div>
+  <div className="content-card"><h2>Snapshot confermati</h2>{state.snapshots.map(s=><div className="storage-audit-row" key={s.id}><span>{formatDate(s.confirmedAt)} · {s.confirmedBy}</span><button className="secondary-button button-reset" onClick={()=>loadSnapshot(s.id)}>Apri snapshot</button></div>)}{!state.snapshots.length&&<p>Nessuno snapshot confermato.</p>}{snapshot&&<div className="storage-preview"><div className="map-editor-header"><h3>Snapshot · {formatDate(snapshot.confirmedAt)}</h3><button className="secondary-button button-reset" onClick={()=>setSnapshot(null)}>Chiudi</button></div><p>{snapshot.snapshot.bags.length} sacchi · {snapshot.snapshot.grid.cols} × {snapshot.snapshot.grid.rows} celle · {snapshot.confirmedBy}</p><IsoMap bags={snapshot.snapshot.bags} grid={snapshot.snapshot.grid}/><div className="storage-table-wrap"><table className="storage-table"><thead><tr><th>Sacco</th><th>Codice rifiuto</th><th>Posizione</th></tr></thead><tbody>{snapshot.snapshot.bags.map(b=><tr key={b.id}><td>{b.code}</td><td>{b.eerCode}</td><td>{label(b.positionX,b.positionY)} / Z{b.positionZ}</td></tr>)}</tbody></table></div><div className="photo-grid">{snapshot.snapshot.images.map(p=><img key={p.id} src={storageApi.photoUrl(id,p.id)} alt={p.description??"Foto snapshot"}/>)}</div></div>}</div>
+ </div>;
 }
